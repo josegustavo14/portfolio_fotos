@@ -8,6 +8,7 @@ import {
   getMultipartPartUrl,
   completeMultipartUpload,
 } from "@portfolio/db";
+import { isAdminRequest } from "@/lib/auth";
 
 const PART_SIZE = 5 * 1024 * 1024; // 5 MB S3/R2 minimum multipart size
 
@@ -35,6 +36,10 @@ const CompleteSchema = z.object({
 const RequestSchema = z.discriminatedUnion("action", [InitSchema, CompleteSchema]);
 
 export async function POST(req: Request) {
+  if (!(await isAdminRequest(req))) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+
   try {
     const body = RequestSchema.parse(await req.json());
 
