@@ -52,10 +52,14 @@ jobs:
         run: npm ci
 
       - name: Push Drizzle schema to PostgreSQL
-        if: ${{ secrets.DATABASE_URL != '' }}
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
-        run: npm run db:push
+        run: |
+          if [ -z "$DATABASE_URL" ]; then
+            echo "DATABASE_URL secret not configured yet — skipping db:push."
+            exit 0
+          fi
+          npm run db:push
 
   deploy-web:
     name: Deploy Web + API Routes (Vercel Production)
@@ -80,8 +84,11 @@ jobs:
         run: npm ci
 
       - name: Deploy to Vercel Production
-        if: ${{ secrets.VERCEL_TOKEN != '' }}
         run: |
+          if [ -z "$VERCEL_TOKEN" ]; then
+            echo "VERCEL_TOKEN secret not configured yet — skipping CLI deploy."
+            exit 0
+          fi
           npm install -g vercel@41.4.0
           vercel pull --yes --environment=production
           vercel build --prod
