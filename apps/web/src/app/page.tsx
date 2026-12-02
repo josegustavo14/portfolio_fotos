@@ -1,13 +1,14 @@
 import Link from "next/link";
-import { dailyShuffle, getDailyDateKey } from "@portfolio/shared";
+import { getDailyDateKey } from "@portfolio/shared";
 import { Header } from "@/components/Header";
-import { DEMO_PHOTOS } from "@/lib/demo-photos";
+import { PhotoImage } from "@/components/PhotoImage";
+import { getDailyPhotos } from "@/lib/photos";
 
-export const revalidate = 3600;
+export const dynamic = "force-dynamic";
 
-export default function HomePage() {
+export default async function HomePage() {
   const dateKey = getDailyDateKey();
-  const dailySelection = dailyShuffle(DEMO_PHOTOS, dateKey);
+  const dailySelection = await getDailyPhotos(dateKey, 12);
 
   return (
     <div className="min-h-screen bg-[var(--color-bg-canvas)]">
@@ -36,41 +37,70 @@ export default function HomePage() {
           </Link>
         </section>
 
-        <section className="columns-1 gap-6 space-y-7 sm:columns-2 lg:columns-3">
-          {dailySelection.map((photo) => (
-            <Link
-              key={photo.id}
-              href={`/foto/${photo.id}`}
-              className="group block break-inside-avoid"
-            >
-              <div
-                className={`relative overflow-hidden rounded border border-[var(--color-border-subtle)] transition duration-300 group-hover:border-[var(--color-accent-primary)] ${
-                  photo.aspect === "portrait" ? "aspect-[4/5]" : "aspect-[4/3]"
-                }`}
-                style={{
-                  background: `linear-gradient(135deg, ${photo.gradient[0]} 0%, ${photo.gradient[1]} 55%, ${photo.gradient[2]} 100%)`,
-                }}
+        {dailySelection.length === 0 ? (
+          <div className="rounded-xl border border-dashed border-[var(--color-border-subtle)] bg-[var(--color-bg-surface)] px-8 py-20 text-center">
+            <p className="font-serif text-3xl text-[var(--color-text-primary)]">
+              O acervo ainda está sendo preparado
+            </p>
+            <p className="mt-2 text-sm text-[var(--color-text-secondary)]">
+              Envie as primeiras fotografias pelo painel{" "}
+              <Link
+                href="/admin"
+                className="text-[var(--color-accent-primary)] underline"
               >
-                <div className="absolute bottom-3 left-3 flex items-center gap-1.5 rounded-full bg-black/75 px-2.5 py-1 font-mono text-[11px] text-white backdrop-blur-sm">
-                  <span
-                    className="h-2 w-2 rounded-full"
-                    style={{ backgroundColor: photo.dominantHex }}
-                  />
-                  <span>L {photo.luminance.toFixed(2)}</span>
-                </div>
-              </div>
+                /admin
+              </Link>{" "}
+              e processe com o worker local no Mac.
+            </p>
+          </div>
+        ) : (
+          <section className="columns-1 gap-6 space-y-7 sm:columns-2 lg:columns-3">
+            {dailySelection.map((photo, idx) => {
+              const aspectRatio =
+                photo.width > 0 && photo.height > 0
+                  ? `${photo.width} / ${photo.height}`
+                  : "4 / 5";
 
-              <div className="mt-2.5 flex items-center justify-between">
-                <span className="text-sm text-[var(--color-text-primary)]">
-                  {photo.title}
-                </span>
-                <span className="font-mono text-xs text-[var(--color-text-muted)]">
-                  {photo.exif.focalLengthMm}mm · {photo.exif.aperture}
-                </span>
-              </div>
-            </Link>
-          ))}
-        </section>
+              return (
+                <Link
+                  key={photo.id}
+                  href={`/foto/${photo.slug}`}
+                  className="group block break-inside-avoid"
+                >
+                  <div
+                    className="relative overflow-hidden rounded border border-[var(--color-border-subtle)] transition duration-300 group-hover:border-[var(--color-accent-primary)]"
+                    style={{ aspectRatio }}
+                  >
+                    <PhotoImage photo={photo} priority={idx < 3} />
+                    <div className="absolute bottom-3 left-3 flex items-center gap-1.5 rounded-full bg-black/75 px-2.5 py-1 font-mono text-[11px] text-white backdrop-blur-sm">
+                      <span
+                        className="h-2 w-2 rounded-full"
+                        style={{ backgroundColor: photo.dominantHex }}
+                      />
+                      <span>L {photo.luminance.toFixed(2)}</span>
+                    </div>
+                  </div>
+
+                  <div className="mt-2.5 flex items-center justify-between gap-2">
+                    <span className="truncate text-sm text-[var(--color-text-primary)]">
+                      {photo.title}
+                    </span>
+                    <span className="shrink-0 font-mono text-xs text-[var(--color-text-muted)]">
+                      {[
+                        photo.exif?.focalLengthMm
+                          ? `${photo.exif.focalLengthMm}mm`
+                          : null,
+                        photo.exif?.aperture ?? null,
+                      ]
+                        .filter(Boolean)
+                        .join(" · ") || "—"}
+                    </span>
+                  </div>
+                </Link>
+              );
+            })}
+          </section>
+        )}
       </main>
 
       <footer className="border-t border-[var(--color-border-subtle)]">

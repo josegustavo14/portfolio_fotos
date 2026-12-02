@@ -2,8 +2,15 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Download } from "lucide-react";
 import { Header } from "@/components/Header";
+import { PhotoImage } from "@/components/PhotoImage";
 import { RgbHistogram } from "@/components/RgbHistogram";
-import { DEMO_PHOTOS } from "@/lib/demo-photos";
+import {
+  formatBytes,
+  formatPtDate,
+  getPhotoBySlugOrId,
+} from "@/lib/photos";
+
+export const dynamic = "force-dynamic";
 
 export default async function PhotoDetailPage({
   params,
@@ -11,23 +18,30 @@ export default async function PhotoDetailPage({
   params: Promise<{ id: string }>;
 }) {
   const { id } = await params;
-  const photo = DEMO_PHOTOS.find((p) => p.id === id);
+  const photo = await getPhotoBySlugOrId(id);
 
   if (!photo) {
     notFound();
   }
 
   const exifCells = [
-    { label: "CÂMERA", value: photo.exif.camera ?? "—" },
-    { label: "LENTE", value: photo.exif.lens ?? "—" },
-    { label: "ABERTURA", value: photo.exif.aperture ?? "—" },
-    { label: "OBTURADOR", value: photo.exif.shutterSpeed ?? "—" },
-    { label: "ISO", value: photo.exif.iso ? String(photo.exif.iso) : "—" },
+    { label: "CÂMERA", value: photo.exif?.camera ?? "—" },
+    { label: "LENTE", value: photo.exif?.lens ?? "—" },
+    { label: "ABERTURA", value: photo.exif?.aperture ?? "—" },
+    { label: "OBTURADOR", value: photo.exif?.shutterSpeed ?? "—" },
+    { label: "ISO", value: photo.exif?.iso ? String(photo.exif.iso) : "—" },
     {
       label: "FOCAL",
-      value: photo.exif.focalLengthMm ? `${photo.exif.focalLengthMm}mm` : "—",
+      value: photo.exif?.focalLengthMm ? `${photo.exif.focalLengthMm}mm` : "—",
     },
   ];
+
+  const primaryAlbum = photo.albums[0];
+  const dateLabel = formatPtDate(photo.exif?.takenAt ?? photo.createdAt);
+  const paletteHexes =
+    photo.palette.length > 0
+      ? photo.palette.map((s) => s.hex).slice(0, 5)
+      : [photo.dominantHex];
 
   return (
     <div className="min-h-screen bg-[var(--color-bg-canvas)]">
@@ -43,39 +57,67 @@ export default async function PhotoDetailPage({
               ← Voltar para Galeria
             </Link>
 
-            <div
-              className="relative flex aspect-[4/3] w-full items-end rounded-lg border border-[var(--color-border-subtle)] p-5 lg:min-h-[680px]"
-              style={{
-                background: `linear-gradient(135deg, ${photo.gradient[0]} 0%, ${photo.gradient[1]} 55%, ${photo.gradient[2]} 100%)`,
-              }}
-            >
-              <div className="rounded-full border border-[var(--color-border-subtle)] bg-black/75 px-4 py-2 font-mono text-xs text-zinc-300 backdrop-blur-sm">
-                6000 × 4000 px · 3:2 · {photo.exif.colorSpace ?? "sRGB"}
+            <div className="relative overflow-hidden rounded-lg border border-[var(--color-border-subtle)] bg-[var(--color-bg-surface)]">
+              <div
+                className="w-full"
+                style={{
+                  aspectRatio:
+                    photo.width > 0 && photo.height > 0
+                      ? `${photo.width} / ${photo.height}`
+                      : "3 / 2",
+                  maxHeight: "78vh",
+                }}
+              >
+                <PhotoImage
+                  photo={photo}
+                  sizes="(max-width: 1024px) 100vw, 65vw"
+                  priority
+                  objectFit="contain"
+                />
+              </div>
+
+              <div className="absolute bottom-4 left-4 rounded-full border border-[var(--color-border-subtle)] bg-black/75 px-4 py-2 font-mono text-xs text-zinc-300 backdrop-blur-sm">
+                {photo.width} × {photo.height} px ·{" "}
+                {photo.exif?.colorSpace ?? "sRGB"}
               </div>
             </div>
           </div>
 
-          <aside className="space-y-6 rounded-xl border border-[var(--color-border-subtle)] bg-[var(--color-bg-surface)] p-6">
+          <aside className="space-y-6 self-start rounded-xl border border-[var(--color-border-subtle)] bg-[var(--color-bg-surface)] p-6">
             <div className="space-y-2.5">
               <p className="font-sans text-[11px] font-semibold tracking-[0.1em] text-[var(--color-accent-primary)] uppercase">
-                {photo.album} · {photo.dateLabel}
+                {primaryAlbum ? (
+                  <Link
+                    href={`/albuns/${primaryAlbum.slug}`}
+                    className="hover:underline"
+                  >
+                    {primaryAlbum.title}
+                  </Link>
+                ) : (
+                  "Acervo Autoral"
+                )}
+                {dateLabel ? ` · ${dateLabel}` : ""}
               </p>
               <h1 className="font-serif text-4xl text-[var(--color-text-primary)]">
                 {photo.title}
               </h1>
-              <p className="text-sm text-[var(--color-text-secondary)]">
-                {photo.caption}
-              </p>
-              <div className="flex flex-wrap gap-2 pt-1">
-                {photo.tags.map((tag) => (
-                  <span
-                    key={tag}
-                    className="rounded-full border border-[var(--color-border-subtle)] bg-[var(--color-bg-elevated)] px-2.5 py-1 font-mono text-xs text-[var(--color-text-secondary)]"
-                  >
-                    #{tag}
-                  </span>
-                ))}
-              </div>
+              {photo.aiCaption && (
+                <p className="text-sm text-[var(--color-text-secondary)]">
+                  {photo.aiCaption}
+                </p>
+              )}
+              {photo.aiTags.length > 0 && (
+                <div className="flex flex-wrap gap-2 pt-1">
+                  {photo.aiTags.map((tag) => (
+                    <span
+                      key={tag}
+                      className="rounded-full border border-[var(--color-border-subtle)] bg-[var(--color-bg-elevated)] px-2.5 py-1 font-mono text-xs text-[var(--color-text-secondary)]"
+                    >
+                      #{tag}
+                    </span>
+                  ))}
+                </div>
+              )}
             </div>
 
             <div className="space-y-2.5">
@@ -91,7 +133,7 @@ export default async function PhotoDetailPage({
                     <p className="text-[10px] font-semibold tracking-[0.08em] text-[var(--color-text-muted)] uppercase">
                       {cell.label}
                     </p>
-                    <p className="mt-1 font-mono text-sm font-medium text-[var(--color-text-primary)]">
+                    <p className="mt-1 truncate font-mono text-sm font-medium text-[var(--color-text-primary)]">
                       {cell.value}
                     </p>
                   </div>
@@ -99,10 +141,15 @@ export default async function PhotoDetailPage({
               </div>
             </div>
 
-            <RgbHistogram data={photo.histogram} luminance={photo.luminance} />
+            {photo.histogram && (
+              <RgbHistogram
+                data={photo.histogram}
+                luminance={photo.luminance}
+              />
+            )}
 
             <div className="grid grid-cols-5 gap-2">
-              {photo.palette.map((hex) => (
+              {paletteHexes.map((hex) => (
                 <div key={hex} className="space-y-1 text-center">
                   <div
                     className="h-7 w-full rounded border border-[var(--color-border-subtle)]"
@@ -127,7 +174,8 @@ export default async function PhotoDetailPage({
                 <span>Baixar Original Full-Res</span>
               </a>
               <p className="font-mono text-[11px] text-[var(--color-text-muted)]">
-                6000 × 4000 px · JPEG 100% · 18.4 MB · Sem GPS
+                {photo.width} × {photo.height} px · JPEG 98% ·{" "}
+                {formatBytes(photo.fileSizeBytes)} · Sem GPS
               </p>
               <div className="grid grid-cols-2 gap-2.5">
                 <a

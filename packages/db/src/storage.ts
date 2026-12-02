@@ -6,11 +6,21 @@ import {
   AbortMultipartUploadCommand,
   GetObjectCommand,
   PutObjectCommand,
+  DeleteObjectsCommand,
   type CompletedPart,
 } from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 
 export const S3_BUCKET = process.env.S3_BUCKET ?? "portfolio-fotos";
+
+export function getPublicAssetUrl(key: string): string {
+  const base = (
+    process.env.S3_PUBLIC_URL ??
+    `http://localhost:9000/${S3_BUCKET}`
+  ).replace(/\/+$/, "");
+  const cleanKey = key.replace(/^\/+/, "");
+  return `${base}/${cleanKey}`;
+}
 
 export const s3Client = new S3Client({
   region: process.env.S3_REGION ?? "auto",
@@ -121,4 +131,19 @@ export async function getObjectBuffer(key: string): Promise<Buffer> {
   }
   const bytes = await res.Body.transformToByteArray();
   return Buffer.from(bytes);
+}
+
+export async function deleteObjects(keys: string[]): Promise<void> {
+  const uniqueKeys = [...new Set(keys.filter(Boolean))];
+  if (uniqueKeys.length === 0) return;
+
+  await s3Client.send(
+    new DeleteObjectsCommand({
+      Bucket: S3_BUCKET,
+      Delete: {
+        Objects: uniqueKeys.map((Key) => ({ Key })),
+        Quiet: true,
+      },
+    })
+  );
 }

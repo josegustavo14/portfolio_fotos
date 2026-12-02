@@ -3,6 +3,9 @@ import { eq, sql } from "drizzle-orm";
 import { db, photos, getPresignedDownloadUrl } from "@portfolio/db";
 import { DownloadVariantSchema } from "@portfolio/shared";
 
+const UUID_REGEX =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 export async function GET(
   req: Request,
   context: { params: Promise<{ id: string }> }
@@ -17,7 +20,11 @@ export async function GET(
     return NextResponse.json({ error: "Invalid variant" }, { status: 400 });
   }
 
-  const [photo] = await db.select().from(photos).where(eq(photos.id, id)).limit(1);
+  const condition = UUID_REGEX.test(id)
+    ? eq(photos.id, id)
+    : eq(photos.slug, id);
+
+  const [photo] = await db.select().from(photos).where(condition).limit(1);
   if (!photo) {
     return NextResponse.json({ error: "Photo not found" }, { status: 404 });
   }
