@@ -1,0 +1,86 @@
+import { NextResponse } from "next/server";
+import { desc, eq } from "drizzle-orm";
+import {
+  albums,
+  albumPhotos,
+  db,
+  getPublicAssetUrl,
+  photos,
+} from "@portfolio/db";
+import { isAdminRequest } from "@/lib/auth";
+
+export async function GET(req: Request) {
+  if (!(await isAdminRequest(req))) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+
+  try {
+    const [photoRows, linkRows] = await Promise.all([
+      db.select().from(photos).orderBy(desc(photos.createdAt)),
+      db
+        .select({
+          photoId: albumPhotos.photoId,
+          albumId: albums.id,
+          albumTitle: albums.title,
+        })
+        .from(albumPhotos)
+        .innerJoin(albums, eq(albumPhotos.albumId, albums.id)),
+    ]);
+
+    const linksByPhoto = new Map<string, { id: string; title: string }[]>();
+    for (const link of linkRows) {
+      const arr = linksByPhoto.get(link.photoId) ?? [];
+      arr.push({ id: link.albumId, title: link.albumTitle });
+      linksByPhoto.set(link.photoId, arr);
+    }
+
+    const counts = {
+      total: photoRows.length,
+      uploading: 0,
+      queued: 0,
+      processing: 0,
+      ready: 0,
+      failed: 0,
+    };
+
+    const items = photoRows.map((row) => {
+      if (row.status === "UPLOADING") counts.uploading++;
+      else if (row.status === "QUEUED") counts.queued++;
+      else if (row.status === "PROCESSING") counts.processing++;
+      else if (row.status === "READY") counts.ready++;
+      else if (row.status === "FAILED") counts.failed++;
+
+      return {
+        id: row.id,
+        slug: row.slug,
+        title: row.title,
+        originalFilename: row.originalFilename,
+        status: row.status,
+        width: row.width,
+        height: row.height,
+        fileSizeBytes: row.fileSizeBytes,
+        luminance: row.luminance,
+        dominantHex: row.dominantHex,
+        aiCaption: row.aiCaption,
+        aiTags: row.aiTags ?? [],
+        downloadCount: row.downloadCount,
+        previewUrl: row.r2Variants?.avif640
+          ? getPublicAssetUrl(row.r2Variants.avif640)
+          : row.r2Variants?.webp1280
+            ? getPublicAssetUrl(row.r2Variants.webp1280)
+            : null,
+        albums: linksByPhoto.get(row.id) ?? [],
+        createdAt: row.createdAt.toISOString(),
+        updatedAt: row.updatedAt.toISOString(),
+      };
+    });
+
+    return NextResponse.json({ counts, photos: items });
+  } catch (err) {
+    console.error("[admin/photos] GET failed:", err);
+    return NextResponse.json(
+      { error: "Failed to load photos" },
+      { status: 500 }
+    );
+  }
+}
