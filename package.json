@@ -13,6 +13,7 @@
     "lint": "turbo run lint",
     "worker:once": "npm --workspace=@portfolio/worker run once",
     "worker:watch": "npm --workspace=@portfolio/worker run dev",
+    "worker:sync": "git pull --ff-only origin main && npm install && npm run worker:once",
     "db:push": "npm --workspace=@portfolio/db run db:push",
     "db:studio": "npm --workspace=@portfolio/db run db:studio",
     "infra:up": "docker compose up -d",
