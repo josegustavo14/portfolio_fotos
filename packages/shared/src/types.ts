@@ -2,6 +2,7 @@ import { z } from "zod";
 
 export const PhotoStatusSchema = z.enum([
   "UPLOADING",
+  "QUEUED",
   "PROCESSING",
   "READY",
   "FAILED",

@@ -1,43 +1,73 @@
 import "dotenv/config";
-import { Worker } from "bullmq";
-import IORedis from "ioredis";
 import { eq } from "drizzle-orm";
-import { db, photos, getObjectBuffer } from "@portfolio/db";
-import {
-  PHOTO_PROCESSING_QUEUE,
-  PhotoProcessingJobSchema,
-} from "@portfolio/shared";
+import { db, pool, photos, getObjectBuffer } from "@portfolio/db";
 import { extractExif } from "./pipeline/exif.js";
 import { analyzeImageVisuals } from "./pipeline/analysis.js";
 import { generateAndUploadVariants } from "./pipeline/variants.js";
 import { analyzeWithGemini } from "./pipeline/ai.js";
 
-const redisUrl = process.env.REDIS_URL ?? "redis://localhost:6379";
-const connection = new IORedis(redisUrl, { maxRetriesPerRequest: null });
+const ONCE_MODE = process.argv.includes("--once");
+const POLL_INTERVAL_MS = 3000;
 
-const worker = new Worker(
-  PHOTO_PROCESSING_QUEUE,
-  async (job) => {
-    const payload = PhotoProcessingJobSchema.parse(job.data);
-    console.log(`[worker] Processing photo ${payload.photoId} (${payload.originalFilename})`);
+interface ClaimedJob {
+  id: string;
+  r2_staging_key: string;
+  original_filename: string | null;
+}
 
-    await db
-      .update(photos)
-      .set({ status: "PROCESSING", updatedAt: new Date() })
-      .where(eq(photos.id, payload.photoId));
+/**
+ * Atomically claims the next QUEUED photo using PostgreSQL FOR UPDATE SKIP LOCKED.
+ * Zero Redis required — runs on-demand on your Mac against local or cloud Postgres + R2.
+ */
+async function claimNextQueuedPhoto(): Promise<ClaimedJob | null> {
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    const res = await client.query<ClaimedJob>(
+      `
+      SELECT id, r2_staging_key, original_filename
+      FROM photos
+      WHERE status = 'QUEUED' AND r2_staging_key IS NOT NULL
+      ORDER BY created_at ASC
+      FOR UPDATE SKIP LOCKED
+      LIMIT 1
+      `
+    );
 
-    const originalBuffer = await getObjectBuffer(payload.stagingKey);
-    await job.updateProgress(20);
+    const job = res.rows[0];
+    if (!job) {
+      await client.query("COMMIT");
+      return null;
+    }
+
+    await client.query(
+      `UPDATE photos SET status = 'PROCESSING', updated_at = NOW() WHERE id = $1`,
+      [job.id]
+    );
+    await client.query("COMMIT");
+    return job;
+  } catch (err) {
+    await client.query("ROLLBACK");
+    throw err;
+  } finally {
+    client.release();
+  }
+}
+
+async function processPhoto(job: ClaimedJob) {
+  const label = job.original_filename ?? job.id;
+  console.log(`[worker] Processing ${label} (${job.id})...`);
+
+  try {
+    const originalBuffer = await getObjectBuffer(job.r2_staging_key);
 
     const [exif, visuals, variants] = await Promise.all([
       extractExif(originalBuffer),
       analyzeImageVisuals(originalBuffer),
-      generateAndUploadVariants(payload.photoId, originalBuffer),
+      generateAndUploadVariants(job.id, originalBuffer),
     ]);
-    await job.updateProgress(75);
 
     const ai = await analyzeWithGemini(variants.aiPreviewBuffer);
-    await job.updateProgress(95);
 
     await db
       .update(photos)
@@ -62,24 +92,53 @@ const worker = new Worker(
         r2Variants: variants.variants,
         updatedAt: new Date(),
       })
-      .where(eq(photos.id, payload.photoId));
+      .where(eq(photos.id, job.id));
 
-    await job.updateProgress(100);
     console.log(
-      `[worker] Photo ${payload.photoId} READY (L=${visuals.luminance}, dominant=${visuals.dominantHex})`
+      `[worker] ✓ READY ${label} — ${variants.width}x${variants.height}, L=${visuals.luminance}, dominant=${visuals.dominantHex}`
     );
-  },
-  { connection, concurrency: 2 }
-);
-
-worker.on("failed", async (job, err) => {
-  console.error(`[worker] Job ${job?.id} failed:`, err);
-  if (job?.data?.photoId) {
+  } catch (err) {
+    console.error(`[worker] ✕ FAILED ${label}:`, err);
     await db
       .update(photos)
       .set({ status: "FAILED", updatedAt: new Date() })
-      .where(eq(photos.id, job.data.photoId));
+      .where(eq(photos.id, job.id));
   }
-});
+}
 
-console.log(`[worker] Listening on queue "${PHOTO_PROCESSING_QUEUE}"...`);
+async function sleep(ms: number) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+async function main() {
+  console.log(
+    `[worker] Started in ${ONCE_MODE ? "ONCE (batch drain)" : "WATCH"} mode — Postgres-backed queue (zero Redis).`
+  );
+
+  let processedCount = 0;
+
+  while (true) {
+    const job = await claimNextQueuedPhoto();
+    if (job) {
+      await processPhoto(job);
+      processedCount++;
+      continue;
+    }
+
+    if (ONCE_MODE) {
+      console.log(
+        `[worker] Queue empty. Processed ${processedCount} photo(s). Exiting cleanly.`
+      );
+      await pool.end();
+      process.exit(0);
+    }
+
+    await sleep(POLL_INTERVAL_MS);
+  }
+}
+
+main().catch(async (err) => {
+  console.error("[worker] Fatal error:", err);
+  await pool.end();
+  process.exit(1);
+});

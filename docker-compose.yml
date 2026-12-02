@@ -17,20 +17,6 @@ services:
       timeout: 5s
       retries: 10
 
-  redis:
-    image: redis:7-alpine
-    container_name: portfolio_redis
-    restart: unless-stopped
-    ports:
-      - "6379:6379"
-    volumes:
-      - redis_data:/data
-    healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
-      interval: 5s
-      timeout: 3s
-      retries: 10
-
   minio:
     image: minio/minio:latest
     container_name: portfolio_minio
@@ -60,5 +46,4 @@ services:
 
 volumes:
   pg_data:
-  redis_data:
   minio_data:

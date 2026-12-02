@@ -11,6 +11,8 @@
     "build": "turbo run build",
     "typecheck": "turbo run typecheck",
     "lint": "turbo run lint",
+    "worker:once": "npm --workspace=@portfolio/worker run once",
+    "worker:watch": "npm --workspace=@portfolio/worker run dev",
     "db:push": "npm --workspace=@portfolio/db run db:push",
     "db:studio": "npm --workspace=@portfolio/db run db:studio",
     "infra:up": "docker compose up -d",

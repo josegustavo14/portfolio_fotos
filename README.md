@@ -1,20 +1,25 @@
 # José Alencar — Portfólio Fotográfico
 
-Portfólio fotográfico autoral construído em monorepo TypeScript (`Next.js App Router` + `Worker Node/sharp/Gemini` + `PostgreSQL/pgvector` + `Cloudflare R2 / MinIO` + `Redis/BullMQ`).
+Portfólio fotográfico autoral em monorepo TypeScript com arquitetura **R$ 0/mês** em produção:
+- **Web (`apps/web`):** Next.js App Router (Vercel Free Tier)
+- **Storage:** Cloudflare R2 (zero taxa de egress para downloads Full-Res) — MinIO no dev local
+- **Banco & Fila:** PostgreSQL + `pgvector` (Neon/Supabase Free Tier) usando fila nativa via `FOR UPDATE SKIP LOCKED` (sem Redis 24/7!)
+- **Worker sob demanda (`apps/worker`):** roda localmente no seu Mac quando você subir lotes de fotos (`npm run worker:once` ou `npm run worker:watch`), aproveitando sua CPU local para `sharp`, EXIF/GPS strip, OKLCH, histograma RGB e Gemini API.
 
-## Estrutura do Monorepo
-
-- `apps/web` — Aplicação web Next.js (Home de curadoria diária, Galeria inteligente Dark/Light + Grade de Cores + Busca Semântica, Álbuns, Detalhes da Foto com EXIF/Histograma RGB/Download e `/admin` privado).
-- `apps/worker` — Worker assíncrono BullMQ para extração EXIF, remoção de GPS, variantes `AVIF`/`WebP`/`4K`/`Web`, ThumbHash, análise de luminância/cor OKLCH, histograma RGB e auto-tagging + embeddings com Gemini API.
-- `packages/db` — Schema Drizzle ORM (`pgvector`), cliente PostgreSQL e cliente S3/Cloudflare R2 (Multipart Presigned URLs).
-- `packages/shared` — Contratos Zod, tipos compartilhados, utilitários de cor/luminância OKLCH e *daily seeded shuffle*.
-
-## Subindo o Ambiente Local
+## Comandos Rápidos
 
 ```bash
 cp .env.example .env
-npm run infra:up      # Sobe Postgres (pgvector), Redis e MinIO (R2 local)
+npm run infra:up      # Sobe Postgres (pgvector) + MinIO locais
 npm install
 npm run db:push       # Cria tabelas no PostgreSQL
-npm run dev           # Roda web + worker via Turborepo
+npm run dev           # Roda web (localhost:3000) + worker em modo watch
+```
+
+### Em produção (processando lotes no seu Mac)
+Com `.env` apontando para seu Postgres + Cloudflare R2 de produção:
+```bash
+npm run worker:once   # Processa todas as fotos com status QUEUED e encerra
+# ou
+npm run worker:watch  # Fica escutando enquanto você sobe fotos no /admin
 ```

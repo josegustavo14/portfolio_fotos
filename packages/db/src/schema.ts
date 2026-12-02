@@ -23,6 +23,7 @@ export const photos = pgTable(
     id: uuid("id").defaultRandom().primaryKey(),
     slug: text("slug").notNull().unique(),
     title: text("title").notNull(),
+    originalFilename: text("original_filename"),
     status: text("status").$type<PhotoStatus>().notNull().default("UPLOADING"),
 
     width: integer("width"),

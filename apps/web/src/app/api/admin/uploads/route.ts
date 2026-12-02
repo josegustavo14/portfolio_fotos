@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { eq } from "drizzle-orm";
 import { z } from "zod";
 import {
   db,
@@ -7,7 +8,6 @@ import {
   getMultipartPartUrl,
   completeMultipartUpload,
 } from "@portfolio/db";
-import { getPhotoProcessingQueue } from "@/lib/queue";
 
 const PART_SIZE = 5 * 1024 * 1024; // 5 MB S3/R2 minimum multipart size
 
@@ -51,6 +51,7 @@ export async function POST(req: Request) {
         .values({
           slug,
           title: body.filename.replace(/\.[^.]+$/, ""),
+          originalFilename: body.filename,
           status: "UPLOADING",
           fileSizeBytes: body.fileSize,
         })
@@ -85,14 +86,18 @@ export async function POST(req: Request) {
 
     await completeMultipartUpload(body.key, body.uploadId, body.parts);
 
-    const queue = getPhotoProcessingQueue();
-    await queue.add("process-photo", {
-      photoId: body.photoId,
-      stagingKey: body.key,
-      originalFilename: body.filename,
-    });
+    // Enqueue directly in PostgreSQL (status = QUEUED) for the on-demand local Mac worker
+    await db
+      .update(photos)
+      .set({
+        status: "QUEUED",
+        r2StagingKey: body.key,
+        originalFilename: body.filename,
+        updatedAt: new Date(),
+      })
+      .where(eq(photos.id, body.photoId));
 
-    return NextResponse.json({ ok: true, photoId: body.photoId });
+    return NextResponse.json({ ok: true, photoId: body.photoId, status: "QUEUED" });
   } catch (error) {
     const message = error instanceof Error ? error.message : "Invalid request";
     return NextResponse.json({ error: message }, { status: 400 });

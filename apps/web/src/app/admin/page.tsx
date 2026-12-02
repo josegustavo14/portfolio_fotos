@@ -134,7 +134,7 @@ export default function AdminPage() {
             it.id === tempId
               ? {
                   ...it,
-                  status: "◐ ENFILEIRADO NO WORKER (BULLMQ)",
+                  status: "◐ NA FILA DO POSTGRES (RODE npm run worker:once NO MAC)",
                   progress: 85,
                   steps: [
                     "✓ R2 Multipart",
@@ -205,7 +205,7 @@ export default function AdminPage() {
             Multipart Presigned
           </p>
           <p className="mt-0.5 text-[11px] text-[var(--color-text-muted)]">
-            Worker BullMQ + sharp
+            Worker local Mac (R$ 0/mês)
           </p>
         </div>
       </aside>
@@ -267,7 +267,7 @@ export default function AdminPage() {
         <section className="space-y-3">
           <div className="flex items-center justify-between">
             <h2 className="text-[11px] font-semibold tracking-[0.08em] text-[var(--color-text-muted)] uppercase">
-              Fila de Processamento (BullMQ + Worker)
+              Fila de Processamento (PostgreSQL → Worker Local no Mac)
             </h2>
             <span className="font-mono text-xs text-[var(--color-accent-primary)]">
               {queue.length} arquivo(s) na sessão
