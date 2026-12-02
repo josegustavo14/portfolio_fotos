@@ -9,6 +9,7 @@ out/
 dist/
 build/
 .turbo/
+*.tsbuildinfo
 
 # Environment variables
 .env
