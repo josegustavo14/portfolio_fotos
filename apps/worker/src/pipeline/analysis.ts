@@ -1,7 +1,16 @@
+import crypto from "node:crypto";
 import sharp from "sharp";
-import { rgbToHex, rgbToOklch, type ColorSwatch, type HistogramData } from "@portfolio/shared";
+import {
+  computeDHashFromGray9x8,
+  rgbToHex,
+  rgbToOklch,
+  type ColorSwatch,
+  type HistogramData,
+} from "@portfolio/shared";
 
 export interface VisualAnalysisResult {
+  contentHash: string;
+  perceptualHash: string;
   luminance: number;
   dominantHue: number;
   dominantHex: string;
@@ -11,6 +20,7 @@ export interface VisualAnalysisResult {
 
 /**
  * Downsamples the photo into raw RGB pixels and computes:
+ * - SHA-256 content hash + 64-bit dHash perceptual hash
  * - 64-bin normalized RGB + Luminance histogram
  * - Mean perceptual OKLCH luminance (L in [0, 1]) for Dark/Light gallery curation
  * - Quantized 5-color dominant palette + dominant OKLCH Hue for the Color Grid
@@ -18,12 +28,24 @@ export interface VisualAnalysisResult {
 export async function analyzeImageVisuals(
   buffer: Buffer
 ): Promise<VisualAnalysisResult> {
-  const { data, info } = await sharp(buffer)
-    .rotate()
-    .resize(256, 256, { fit: "inside" })
-    .removeAlpha()
-    .raw()
-    .toBuffer({ resolveWithObject: true });
+  const contentHash = crypto.createHash("sha256").update(buffer).digest("hex");
+
+  const [{ data, info }, dHashRaw] = await Promise.all([
+    sharp(buffer)
+      .rotate()
+      .resize(256, 256, { fit: "inside" })
+      .removeAlpha()
+      .raw()
+      .toBuffer({ resolveWithObject: true }),
+    sharp(buffer)
+      .rotate()
+      .greyscale()
+      .resize(9, 8, { fit: "fill" })
+      .raw()
+      .toBuffer(),
+  ]);
+
+  const perceptualHash = computeDHashFromGray9x8(dHashRaw);
 
   const pixelCount = info.width * info.height;
   const bins = 64;
@@ -105,6 +127,8 @@ export async function analyzeImageVisuals(
   };
 
   return {
+    contentHash,
+    perceptualHash,
     luminance: Number((totalL / Math.max(1, pixelCount)).toFixed(4)),
     dominantHue: primarySwatch.h,
     dominantHex: primarySwatch.hex,

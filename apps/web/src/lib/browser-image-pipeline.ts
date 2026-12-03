@@ -3,6 +3,7 @@
 import exifr from "exifr";
 import { rgbaToThumbHash } from "thumbhash";
 import {
+  computeDHashFromGray9x8,
   rgbToHex,
   rgbToOklch,
   type ColorSwatch,
@@ -14,6 +15,8 @@ export interface BrowserProcessedPhoto {
   width: number;
   height: number;
   fileSizeBytes: number;
+  contentHash: string;
+  perceptualHash: string;
   thumbhash: string;
   exif: ExifData;
   luminance: number;
@@ -27,8 +30,39 @@ export interface BrowserProcessedPhoto {
     downloadWeb: Blob;
     webp2400: Blob;
     webp1280: Blob;
+    webp960: Blob;
     webp640: Blob;
   };
+}
+
+/**
+ * Computes SHA-256 hex digest of the raw File bytes in ~15ms using Web Crypto.
+ * Used before image encoding for instant exact deduplication and content-addressed R2 keys.
+ */
+export async function computeFileSha256(file: File): Promise<string> {
+  const buffer = await file.arrayBuffer();
+  const digest = await crypto.subtle.digest("SHA-256", buffer);
+  return Array.from(new Uint8Array(digest))
+    .map((b) => b.toString(16).padStart(2, "0"))
+    .join("");
+}
+
+function computeDHashFromBitmap(bitmap: ImageBitmap): string {
+  const canvas = document.createElement("canvas");
+  canvas.width = 9;
+  canvas.height = 8;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return "0000000000000000";
+  ctx.drawImage(bitmap, 0, 0, 9, 8);
+  const rgba = ctx.getImageData(0, 0, 9, 8).data;
+  const gray = new Uint8Array(72);
+  for (let i = 0; i < 72; i++) {
+    const r = rgba[i * 4] ?? 0;
+    const g = rgba[i * 4 + 1] ?? 0;
+    const b = rgba[i * 4 + 2] ?? 0;
+    gray[i] = Math.round(0.2126 * r + 0.7152 * g + 0.0722 * b);
+  }
+  return computeDHashFromGray9x8(gray);
 }
 
 function formatShutter(exposureTime?: number): string | null {
@@ -288,33 +322,46 @@ function computeThumbHashAndAnalysis(bitmap: ImageBitmap) {
  */
 export async function processPhotoInBrowser(
   file: File,
-  onStage?: (stage: string, pct: number) => void
+  onStage?: (stage: string, pct: number) => void,
+  precomputedSha256?: string
 ): Promise<BrowserProcessedPhoto> {
-  onStage?.("Lendo EXIF e decodificando imagem...", 10);
-  const [exif, bitmap] = await Promise.all([
+  onStage?.("Calculando hash e lendo EXIF...", 12);
+  const [contentHash, exif, bitmap] = await Promise.all([
+    precomputedSha256 ? Promise.resolve(precomputedSha256) : computeFileSha256(file),
     extractExifInBrowser(file),
     createImageBitmap(file, { imageOrientation: "from-image" }),
   ]);
 
   try {
     onStage?.("Analisando cores, luz e histograma RGB...", 28);
+    const perceptualHash = computeDHashFromBitmap(bitmap);
     const analysis = computeThumbHashAndAnalysis(bitmap);
 
     onStage?.("Gerando versões otimizadas e downloads em alta...", 45);
-    const [original, download4k, downloadWeb, webp2400, webp1280, webp640] =
-      await Promise.all([
-        encodeBitmap(bitmap, null, "image/jpeg", 0.96),
-        encodeBitmap(bitmap, 3840, "image/jpeg", 0.92),
-        encodeBitmap(bitmap, 1920, "image/jpeg", 0.88),
-        encodeBitmap(bitmap, 2400, "image/webp", 0.86),
-        encodeBitmap(bitmap, 1280, "image/webp", 0.84),
-        encodeBitmap(bitmap, 640, "image/webp", 0.8),
-      ]);
+    const [
+      original,
+      download4k,
+      downloadWeb,
+      webp2400,
+      webp1280,
+      webp960,
+      webp640,
+    ] = await Promise.all([
+      encodeBitmap(bitmap, null, "image/jpeg", 0.96),
+      encodeBitmap(bitmap, 3840, "image/jpeg", 0.92),
+      encodeBitmap(bitmap, 1920, "image/jpeg", 0.88),
+      encodeBitmap(bitmap, 2400, "image/webp", 0.86),
+      encodeBitmap(bitmap, 1280, "image/webp", 0.83),
+      encodeBitmap(bitmap, 960, "image/webp", 0.81),
+      encodeBitmap(bitmap, 640, "image/webp", 0.78),
+    ]);
 
     return {
       width: bitmap.width,
       height: bitmap.height,
       fileSizeBytes: original.size,
+      contentHash,
+      perceptualHash,
       exif,
       ...analysis,
       blobs: {
@@ -323,6 +370,7 @@ export async function processPhotoInBrowser(
         downloadWeb,
         webp2400,
         webp1280,
+        webp960,
         webp640,
       },
     };

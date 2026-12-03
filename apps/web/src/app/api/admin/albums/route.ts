@@ -8,6 +8,7 @@ const CreateAlbumSchema = z.object({
   title: z.string().min(1).max(120),
   description: z.string().max(400).optional(),
   coverPhotoId: z.string().uuid().nullable().optional(),
+  slideshowIntervalSec: z.number().int().min(2).max(60).optional(),
   sortOrder: z.number().int().optional(),
 });
 
@@ -56,6 +57,7 @@ export async function GET(req: Request) {
           title: a.title,
           description: a.description,
           coverPhotoId: a.coverPhotoId,
+          slideshowIntervalSec: a.slideshowIntervalSec,
           sortOrder: a.sortOrder,
           photoCount: ids.length,
           photoIds: ids,
@@ -89,6 +91,7 @@ export async function POST(req: Request) {
         title: body.title.trim(),
         description: body.description?.trim() || null,
         coverPhotoId: body.coverPhotoId ?? null,
+        slideshowIntervalSec: body.slideshowIntervalSec ?? 5,
         sortOrder: body.sortOrder ?? 0,
       })
       .returning();

@@ -85,6 +85,8 @@ async function processPhoto(job: ClaimedJob) {
         width: variants.width,
         height: variants.height,
         fileSizeBytes: originalBuffer.byteLength,
+        contentHash: visuals.contentHash,
+        perceptualHash: visuals.perceptualHash,
         thumbhash: variants.thumbhash,
         exif,
         luminance: visuals.luminance,

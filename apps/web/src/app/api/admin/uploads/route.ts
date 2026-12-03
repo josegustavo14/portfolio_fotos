@@ -22,6 +22,8 @@ const PrepareBrowserSchema = z.object({
   action: z.literal("prepare-browser"),
   filename: z.string().min(1),
   fileSize: z.number().int().positive(),
+  contentHash: z.string().length(64),
+  perceptualHash: z.string().length(16).optional(),
 });
 
 const PublishBrowserSchema = z.object({
@@ -30,6 +32,8 @@ const PublishBrowserSchema = z.object({
   width: z.number().int().positive(),
   height: z.number().int().positive(),
   fileSizeBytes: z.number().int().positive(),
+  contentHash: z.string().length(64),
+  perceptualHash: z.string().length(16).optional(),
   thumbhash: z.string().min(1),
   exif: ExifDataSchema,
   luminance: z.number().min(0).max(1),
@@ -42,6 +46,7 @@ const PublishBrowserSchema = z.object({
     download4kKey: z.string().min(1),
     downloadWebKey: z.string().min(1),
     webp640: z.string().min(1),
+    webp960: z.string().min(1),
     webp1280: z.string().min(1),
     webp2400: z.string().min(1),
   }),
@@ -94,8 +99,25 @@ export async function POST(req: Request) {
   try {
     const body = RequestSchema.parse(await req.json());
 
-    // === Browser-native instant pipeline (zero worker / zero terminal) ===
+    // === Browser-native instant pipeline with SHA-256 dedup & content-addressed R2 keys ===
     if (body.action === "prepare-browser") {
+      // Enforce exact deduplication before creating a record or uploading to R2
+      const [duplicate] = await db
+        .select({ id: photos.id, slug: photos.slug, title: photos.title })
+        .from(photos)
+        .where(eq(photos.contentHash, body.contentHash))
+        .limit(1);
+
+      if (duplicate) {
+        return NextResponse.json(
+          {
+            error: `Imagem duplicada: já existe no acervo como "${duplicate.title}"`,
+            duplicate,
+          },
+          { status: 409 }
+        );
+      }
+
       const slug = makeSlug(body.filename);
       const [inserted] = await db
         .insert(photos)
@@ -103,6 +125,8 @@ export async function POST(req: Request) {
           slug,
           title: body.filename.replace(/\.[^.]+$/, ""),
           originalFilename: body.filename,
+          contentHash: body.contentHash,
+          perceptualHash: body.perceptualHash ?? null,
           status: "UPLOADING",
           fileSizeBytes: body.fileSize,
         })
@@ -115,14 +139,16 @@ export async function POST(req: Request) {
         );
       }
 
-      const id = inserted.id;
+      // Content-addressed immutable keys using the first 16 chars of SHA-256
+      const cas = body.contentHash.slice(0, 16);
       const keys = {
-        downloadFullKey: `downloads/${id}/original.jpg`,
-        download4kKey: `downloads/${id}/4k.jpg`,
-        downloadWebKey: `downloads/${id}/web.jpg`,
-        webp640: `public/photos/${id}/640.webp`,
-        webp1280: `public/photos/${id}/1280.webp`,
-        webp2400: `public/photos/${id}/2400.webp`,
+        downloadFullKey: `downloads/${cas}/original.jpg`,
+        download4kKey: `downloads/${cas}/4k.jpg`,
+        downloadWebKey: `downloads/${cas}/web.jpg`,
+        webp640: `public/photos/${cas}/640.webp`,
+        webp960: `public/photos/${cas}/960.webp`,
+        webp1280: `public/photos/${cas}/1280.webp`,
+        webp2400: `public/photos/${cas}/2400.webp`,
       };
 
       const [
@@ -130,6 +156,7 @@ export async function POST(req: Request) {
         download4kUrl,
         downloadWebUrl,
         webp640Url,
+        webp960Url,
         webp1280Url,
         webp2400Url,
       ] = await Promise.all([
@@ -137,18 +164,20 @@ export async function POST(req: Request) {
         getPresignedPutUrl(keys.download4kKey, "image/jpeg"),
         getPresignedPutUrl(keys.downloadWebKey, "image/jpeg"),
         getPresignedPutUrl(keys.webp640, "image/webp"),
+        getPresignedPutUrl(keys.webp960, "image/webp"),
         getPresignedPutUrl(keys.webp1280, "image/webp"),
         getPresignedPutUrl(keys.webp2400, "image/webp"),
       ]);
 
       return NextResponse.json({
-        photoId: id,
+        photoId: inserted.id,
         keys,
         uploadUrls: {
           original: originalUrl,
           download4k: download4kUrl,
           downloadWeb: downloadWebUrl,
           webp640: webp640Url,
+          webp960: webp960Url,
           webp1280: webp1280Url,
           webp2400: webp2400Url,
         },
@@ -163,6 +192,8 @@ export async function POST(req: Request) {
           width: body.width,
           height: body.height,
           fileSizeBytes: body.fileSizeBytes,
+          contentHash: body.contentHash,
+          perceptualHash: body.perceptualHash ?? null,
           thumbhash: body.thumbhash,
           exif: body.exif,
           luminance: body.luminance,
@@ -175,6 +206,7 @@ export async function POST(req: Request) {
           r2DownloadWebKey: body.keys.downloadWebKey,
           r2Variants: {
             webp640: body.keys.webp640,
+            webp960: body.keys.webp960,
             webp1280: body.keys.webp1280,
             webp2400: body.keys.webp2400,
           },

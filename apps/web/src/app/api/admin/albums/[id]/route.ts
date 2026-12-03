@@ -8,6 +8,7 @@ const PatchAlbumSchema = z.object({
   title: z.string().min(1).max(120).optional(),
   description: z.string().max(400).nullable().optional(),
   coverPhotoId: z.string().uuid().nullable().optional(),
+  slideshowIntervalSec: z.number().int().min(2).max(60).optional(),
   sortOrder: z.number().int().optional(),
   photoIds: z.array(z.string().uuid()).optional(),
 });
@@ -41,6 +42,8 @@ export async function PATCH(
       updateValues.description = body.description?.trim() || null;
     if (body.coverPhotoId !== undefined)
       updateValues.coverPhotoId = body.coverPhotoId;
+    if (body.slideshowIntervalSec !== undefined)
+      updateValues.slideshowIntervalSec = body.slideshowIntervalSec;
     if (body.sortOrder !== undefined) updateValues.sortOrder = body.sortOrder;
 
     let updated = existing;

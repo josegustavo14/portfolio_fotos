@@ -16,7 +16,10 @@ import {
   X,
 } from "lucide-react";
 import type { PhotoStatus } from "@portfolio/shared";
-import { processPhotoInBrowser } from "@/lib/browser-image-pipeline";
+import {
+  computeFileSha256,
+  processPhotoInBrowser,
+} from "@/lib/browser-image-pipeline";
 
 interface AdminPhoto {
   id: string;
@@ -44,6 +47,7 @@ interface AdminAlbum {
   title: string;
   description: string | null;
   coverPhotoId: string | null;
+  slideshowIntervalSec: number;
   sortOrder: number;
   photoCount: number;
   photoIds: string[];
@@ -192,9 +196,62 @@ export default function AdminPage() {
   const handleFiles = async (files: FileList | null) => {
     if (!files || files.length === 0) return;
 
-    for (const file of Array.from(files)) {
-      const localId = crypto.randomUUID();
-      const sizeLabel = formatMb(file.size);
+    const fileList = Array.from(files);
+    const localIds = fileList.map(() => crypto.randomUUID());
+
+    // 1. Pre-compute SHA-256 for the whole batch in parallel (~15ms/photo)
+    setActiveUploads((prev) => [
+      ...fileList.map((file, idx) => ({
+        localId: localIds[idx]!,
+        filename: file.name,
+        sizeLabel: formatMb(file.size),
+        progress: 6,
+        message: "Verificando duplicatas (SHA-256)...",
+      })),
+      ...prev,
+    ]);
+
+    const shaList = await Promise.all(
+      fileList.map((file) => computeFileSha256(file))
+    );
+
+    // Track hashes already seen inside this same drag-and-drop batch
+    const seenInBatch = new Set<string>();
+    const checkItems = fileList.map((file, idx) => ({
+      localId: localIds[idx]!,
+      filename: file.name,
+      contentHash: shaList[idx]!,
+    }));
+
+    const duplicateMap = new Map<string, { title: string }>();
+    try {
+      const checkRes = await fetch("/api/admin/uploads/check", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ items: checkItems }),
+      });
+      if (checkRes.ok) {
+        const checkData = (await checkRes.json()) as {
+          results: {
+            localId: string;
+            status: "unique" | "exact_duplicate" | "visual_duplicate";
+            match: { title: string } | null;
+          }[];
+        };
+        for (const r of checkData.results) {
+          if (r.status === "exact_duplicate" && r.match) {
+            duplicateMap.set(r.localId, r.match);
+          }
+        }
+      }
+    } catch {
+      // Server still enforces unique content_hash on prepare-browser
+    }
+
+    for (let fileIdx = 0; fileIdx < fileList.length; fileIdx++) {
+      const file = fileList[fileIdx]!;
+      const localId = localIds[fileIdx]!;
+      const fileSha = shaList[fileIdx]!;
 
       const updateUpload = (message: string, progress: number, error?: string) =>
         setActiveUploads((prev) =>
@@ -203,24 +260,75 @@ export default function AdminPage() {
           )
         );
 
-      setActiveUploads((prev) => [
-        {
-          localId,
-          filename: file.name,
-          sizeLabel,
-          progress: 5,
-          message: "Preparando no navegador...",
-        },
-        ...prev,
-      ]);
+      const existingMatch = duplicateMap.get(localId);
+      if (existingMatch) {
+        updateUpload(
+          `Ignorada (já existe no acervo como "${existingMatch.title}")`,
+          100,
+          "Duplicata"
+        );
+        continue;
+      }
+
+      if (seenInBatch.has(fileSha)) {
+        updateUpload("Ignorada (duplicada neste mesmo envio)", 100, "Duplicata");
+        continue;
+      }
+      seenInBatch.add(fileSha);
 
       try {
-        // 1. Full EXIF, OKLCH, RGB Histogram, ThumbHash & variant encoding right in the browser!
-        const processed = await processPhotoInBrowser(file, (stage, pct) => {
-          updateUpload(stage, pct);
-        });
+        // 2. Full EXIF, SHA-256, dHash, OKLCH, RGB Histogram, ThumbHash & variant encoding in browser
+        const processed = await processPhotoInBrowser(
+          file,
+          (stage, pct) => {
+            updateUpload(stage, pct);
+          },
+          fileSha
+        );
 
-        // 2. Request presigned PUT URLs for all 6 variants
+        // 2b. Perceptual dHash near-duplicate warning
+        try {
+          const visRes = await fetch("/api/admin/uploads/check", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              items: [
+                {
+                  localId,
+                  filename: file.name,
+                  contentHash: processed.contentHash,
+                  perceptualHash: processed.perceptualHash,
+                },
+              ],
+            }),
+          });
+          if (visRes.ok) {
+            const visData = (await visRes.json()) as {
+              results: {
+                status: string;
+                match: { title: string } | null;
+              }[];
+            };
+            const first = visData.results[0];
+            if (first?.status === "visual_duplicate" && first.match) {
+              const proceed = window.confirm(
+                `"${file.name}" parece muito similar a "${first.match.title}" (já no acervo). Deseja enviar mesmo assim?`
+              );
+              if (!proceed) {
+                updateUpload(
+                  `Cancelada (parecida com "${first.match.title}")`,
+                  100,
+                  "Cancelada"
+                );
+                continue;
+              }
+            }
+          }
+        } catch {
+          // Non-blocking perceptual check
+        }
+
+        // 3. Request presigned PUT URLs (content-addressed by SHA-256)
         updateUpload("Gerando links seguros do R2...", 58);
         const prepRes = await fetch("/api/admin/uploads", {
           method: "POST",
@@ -229,6 +337,8 @@ export default function AdminPage() {
             action: "prepare-browser",
             filename: file.name,
             fileSize: processed.fileSizeBytes,
+            contentHash: processed.contentHash,
+            perceptualHash: processed.perceptualHash,
           }),
         });
 
@@ -246,6 +356,7 @@ export default function AdminPage() {
             download4kKey: string;
             downloadWebKey: string;
             webp640: string;
+            webp960: string;
             webp1280: string;
             webp2400: string;
           };
@@ -254,12 +365,13 @@ export default function AdminPage() {
             download4k: string;
             downloadWeb: string;
             webp640: string;
+            webp960: string;
             webp1280: string;
             webp2400: string;
           };
         };
 
-        // 3. Upload all 6 processed blobs directly from browser to Cloudflare R2
+        // 4. Upload all 7 processed blobs directly from browser to Cloudflare R2
         updateUpload("Enviando variantes direto para o R2...", 70);
         const uploads: Array<{ url: string; blob: Blob; contentType: string }> =
           [
@@ -289,6 +401,11 @@ export default function AdminPage() {
               contentType: "image/webp",
             },
             {
+              url: uploadUrls.webp960,
+              blob: processed.blobs.webp960,
+              contentType: "image/webp",
+            },
+            {
               url: uploadUrls.webp640,
               blob: processed.blobs.webp640,
               contentType: "image/webp",
@@ -314,7 +431,7 @@ export default function AdminPage() {
           })
         );
 
-        // 4. Publish immediately as READY in Supabase!
+        // 5. Publish immediately as READY in Supabase!
         updateUpload("Publicando no portfólio...", 95);
         const pubRes = await fetch("/api/admin/uploads", {
           method: "POST",
@@ -325,6 +442,8 @@ export default function AdminPage() {
             width: processed.width,
             height: processed.height,
             fileSizeBytes: processed.fileSizeBytes,
+            contentHash: processed.contentHash,
+            perceptualHash: processed.perceptualHash,
             thumbhash: processed.thumbhash,
             exif: processed.exif,
             luminance: processed.luminance,
@@ -443,6 +562,18 @@ export default function AdminPage() {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ coverPhotoId: coverPhotoId || null }),
+    });
+    await loadData();
+  };
+
+  const handleAlbumSlideshowInterval = async (
+    albumId: string,
+    seconds: number
+  ) => {
+    await fetch(`/api/admin/albums/${albumId}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ slideshowIntervalSec: seconds }),
     });
     await loadData();
   };
@@ -1006,6 +1137,31 @@ export default function AdminPage() {
                           </option>
                         ))}
                       </select>
+
+                      <select
+                        value={album.slideshowIntervalSec ?? 5}
+                        onChange={(e) =>
+                          void handleAlbumSlideshowInterval(
+                            album.id,
+                            Number(e.target.value)
+                          )
+                        }
+                        aria-label={`Tempo do slideshow do álbum ${album.title}`}
+                        className="rounded-lg border border-[var(--color-border-subtle)] bg-[var(--color-bg-elevated)] px-3 py-2 font-mono text-xs text-[var(--color-text-secondary)]"
+                      >
+                        {[3, 5, 8, 10, 15, 30].map((sec) => (
+                          <option key={sec} value={sec}>
+                            Slideshow: {sec}s
+                          </option>
+                        ))}
+                      </select>
+
+                      <Link
+                        href={`/albuns/${album.slug}/tela-cheia`}
+                        className="rounded-lg border border-[var(--color-border-subtle)] px-3 py-2 text-xs text-[var(--color-accent-primary)] hover:border-[var(--color-accent-primary)]"
+                      >
+                        Tela cheia
+                      </Link>
 
                       <Link
                         href={`/albuns/${album.slug}`}

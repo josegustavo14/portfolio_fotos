@@ -102,6 +102,7 @@ export async function DELETE(
       existing.r2Variants?.avif1280,
       existing.r2Variants?.avif2400,
       existing.r2Variants?.webp640,
+      existing.r2Variants?.webp960,
       existing.r2Variants?.webp1280,
       existing.r2Variants?.webp2400,
     ].filter((k): k is string => Boolean(k));
