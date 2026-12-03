@@ -15,6 +15,7 @@ import {
   X,
 } from "lucide-react";
 import type { PhotoStatus } from "@portfolio/shared";
+import { processPhotoInBrowser } from "@/lib/browser-image-pipeline";
 
 interface AdminPhoto {
   id: string;
@@ -188,99 +189,158 @@ export default function AdminPage() {
       const localId = crypto.randomUUID();
       const sizeLabel = formatMb(file.size);
 
+      const updateUpload = (message: string, progress: number, error?: string) =>
+        setActiveUploads((prev) =>
+          prev.map((u) =>
+            u.localId === localId ? { ...u, message, progress, error } : u
+          )
+        );
+
       setActiveUploads((prev) => [
         {
           localId,
           filename: file.name,
           sizeLabel,
-          progress: 10,
-          message: "Solicitando Presigned URLs...",
+          progress: 5,
+          message: "Preparando no navegador...",
         },
         ...prev,
       ]);
 
       try {
-        const initRes = await fetch("/api/admin/uploads", {
+        // 1. Full EXIF, OKLCH, RGB Histogram, ThumbHash & variant encoding right in the browser!
+        const processed = await processPhotoInBrowser(file, (stage, pct) => {
+          updateUpload(stage, pct);
+        });
+
+        // 2. Request presigned PUT URLs for all 6 variants
+        updateUpload("Gerando links seguros do R2...", 58);
+        const prepRes = await fetch("/api/admin/uploads", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
-            action: "init",
+            action: "prepare-browser",
             filename: file.name,
-            contentType: file.type || "image/jpeg",
-            fileSize: file.size,
+            fileSize: processed.fileSizeBytes,
           }),
         });
 
-        if (!initRes.ok) {
-          const errBody = (await initRes.json().catch(() => ({}))) as {
+        if (!prepRes.ok) {
+          const errBody = (await prepRes.json().catch(() => ({}))) as {
             error?: string;
           };
-          throw new Error(errBody.error ?? "Falha ao iniciar upload multipart");
+          throw new Error(errBody.error ?? "Falha ao preparar upload no R2");
         }
 
-        const { photoId, uploadId, key, partSize, parts } =
-          (await initRes.json()) as {
-            photoId: string;
-            uploadId: string;
-            key: string;
-            partSize: number;
-            parts: { partNumber: number; url: string }[];
+        const { photoId, keys, uploadUrls } = (await prepRes.json()) as {
+          photoId: string;
+          keys: {
+            downloadFullKey: string;
+            download4kKey: string;
+            downloadWebKey: string;
+            webp640: string;
+            webp1280: string;
+            webp2400: string;
           };
+          uploadUrls: {
+            original: string;
+            download4k: string;
+            downloadWeb: string;
+            webp640: string;
+            webp1280: string;
+            webp2400: string;
+          };
+        };
 
-        const completedParts: { PartNumber: number; ETag: string }[] = [];
+        // 3. Upload all 6 processed blobs directly from browser to Cloudflare R2
+        updateUpload("Enviando variantes direto para o R2...", 70);
+        const uploads: Array<{ url: string; blob: Blob; contentType: string }> =
+          [
+            {
+              url: uploadUrls.original,
+              blob: processed.blobs.original,
+              contentType: "image/jpeg",
+            },
+            {
+              url: uploadUrls.download4k,
+              blob: processed.blobs.download4k,
+              contentType: "image/jpeg",
+            },
+            {
+              url: uploadUrls.downloadWeb,
+              blob: processed.blobs.downloadWeb,
+              contentType: "image/jpeg",
+            },
+            {
+              url: uploadUrls.webp2400,
+              blob: processed.blobs.webp2400,
+              contentType: "image/webp",
+            },
+            {
+              url: uploadUrls.webp1280,
+              blob: processed.blobs.webp1280,
+              contentType: "image/webp",
+            },
+            {
+              url: uploadUrls.webp640,
+              blob: processed.blobs.webp640,
+              contentType: "image/webp",
+            },
+          ];
 
-        for (let idx = 0; idx < parts.length; idx++) {
-          const part = parts[idx]!;
-          const start = idx * partSize;
-          const end = Math.min(file.size, start + partSize);
-          const chunk = file.slice(start, end);
+        let doneCount = 0;
+        await Promise.all(
+          uploads.map(async ({ url, blob, contentType }) => {
+            const putRes = await fetch(url, {
+              method: "PUT",
+              headers: { "Content-Type": contentType },
+              body: blob,
+            });
+            if (!putRes.ok) {
+              throw new Error(`Falha no envio ao R2 (HTTP ${putRes.status})`);
+            }
+            doneCount++;
+            updateUpload(
+              `Enviando ao R2 (${doneCount}/${uploads.length})...`,
+              70 + Math.round((doneCount / uploads.length) * 22)
+            );
+          })
+        );
 
-          const putRes = await fetch(part.url, { method: "PUT", body: chunk });
-          if (!putRes.ok) throw new Error(`Erro na parte ${part.partNumber}`);
-          const etag =
-            putRes.headers.get("ETag") ?? `"part-${part.partNumber}"`;
-          completedParts.push({ PartNumber: part.partNumber, ETag: etag });
-
-          const pct = Math.round(((idx + 1) / parts.length) * 90);
-          setActiveUploads((prev) =>
-            prev.map((u) =>
-              u.localId === localId
-                ? {
-                    ...u,
-                    progress: pct,
-                    message: `Enviando parte ${idx + 1}/${parts.length} para R2...`,
-                  }
-                : u
-            )
-          );
-        }
-
-        const compRes = await fetch("/api/admin/uploads", {
+        // 4. Publish immediately as READY in Supabase!
+        updateUpload("Publicando no portfólio...", 95);
+        const pubRes = await fetch("/api/admin/uploads", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
-            action: "complete",
+            action: "publish-browser",
             photoId,
-            uploadId,
-            key,
-            filename: file.name,
-            parts: completedParts,
+            width: processed.width,
+            height: processed.height,
+            fileSizeBytes: processed.fileSizeBytes,
+            thumbhash: processed.thumbhash,
+            exif: processed.exif,
+            luminance: processed.luminance,
+            dominantHue: processed.dominantHue,
+            dominantHex: processed.dominantHex,
+            palette: processed.palette,
+            histogram: processed.histogram,
+            keys,
           }),
         });
 
-        if (!compRes.ok) throw new Error("Falha ao finalizar upload multipart");
+        if (!pubRes.ok) {
+          const errBody = (await pubRes.json().catch(() => ({}))) as {
+            error?: string;
+          };
+          throw new Error(errBody.error ?? "Falha ao publicar foto");
+        }
 
         setActiveUploads((prev) => prev.filter((u) => u.localId !== localId));
         await loadData();
       } catch (err) {
         const message = err instanceof Error ? err.message : "Erro no upload";
-        setActiveUploads((prev) =>
-          prev.map((u) =>
-            u.localId === localId
-              ? { ...u, progress: 100, message, error: message }
-              : u
-          )
-        );
+        updateUpload(message, 100, message);
       }
     }
   };
@@ -444,7 +504,7 @@ export default function AdminPage() {
               {counts.ready} prontas · {counts.queued} na fila
             </p>
             <p className="mt-0.5 text-[11px] text-[var(--color-text-muted)]">
-              Worker local Mac (R$ 0/mês)
+              Processamento direto no navegador
             </p>
           </div>
 
@@ -542,8 +602,8 @@ export default function AdminPage() {
                 Arraste arquivos JPEG ou PNG em alta resolução aqui
               </p>
               <p className="text-sm text-[var(--color-text-secondary)]">
-                Upload multipart direto para Cloudflare R2 / MinIO via Presigned
-                URLs · Remoção automática de GPS
+                EXIF, cores, histograma RGB e versões WebP/4K são gerados
+                automaticamente no navegador e publicados direto no R2
               </p>
               <span className="font-mono text-xs text-[var(--color-accent-primary)]">
                 Selecionar arquivos do computador
@@ -602,22 +662,23 @@ export default function AdminPage() {
             <section className="space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <h2 className="text-[11px] font-semibold tracking-[0.08em] text-[var(--color-text-muted)] uppercase">
-                  Fila do PostgreSQL → Worker Local no Mac
+                  Status das Fotografias
                 </h2>
                 <span className="font-mono text-xs text-[var(--color-accent-primary)]">
-                  {counts.queued} aguardando · {counts.processing} processando ·{" "}
-                  {counts.ready} prontas
+                  {counts.ready} publicadas · {counts.queued + counts.processing}{" "}
+                  pendentes
                 </span>
               </div>
 
               {counts.queued > 0 && (
                 <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-4 py-3 font-mono text-xs text-amber-300">
-                  Você tem {counts.queued} foto(s) na fila. Rode{" "}
+                  Há {counts.queued} foto(s) antiga(s) aguardando na fila. Você
+                  pode excluí-las e reenviar direto por aqui (agora o
+                  processamento é 100% automático no navegador!) ou rodar{" "}
                   <code className="rounded bg-black/40 px-1.5 py-0.5 text-amber-200">
                     npm run worker:once
-                  </code>{" "}
-                  no seu Mac para gerar AVIF/WebP/4K, EXIF, OKLCH, histograma e
-                  tags IA.
+                  </code>
+                  .
                 </div>
               )}
 

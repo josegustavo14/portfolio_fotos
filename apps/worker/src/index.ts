@@ -1,4 +1,13 @@
-import "dotenv/config";
+import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import dotenv from "dotenv";
+
+// Load monorepo root .env when running via `npm --workspace=@portfolio/worker`
+dotenv.config({
+  path: resolve(dirname(fileURLToPath(import.meta.url)), "../../../.env"),
+});
+dotenv.config();
+
 import { eq } from "drizzle-orm";
 import { db, pool, photos, getObjectBuffer } from "@portfolio/db";
 import { extractExif } from "./pipeline/exif.js";

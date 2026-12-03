@@ -66,9 +66,11 @@ export async function GET(req: Request) {
         downloadCount: row.downloadCount,
         previewUrl: row.r2Variants?.avif640
           ? getPublicAssetUrl(row.r2Variants.avif640)
-          : row.r2Variants?.webp1280
-            ? getPublicAssetUrl(row.r2Variants.webp1280)
-            : null,
+          : row.r2Variants?.webp640
+            ? getPublicAssetUrl(row.r2Variants.webp640)
+            : row.r2Variants?.webp1280
+              ? getPublicAssetUrl(row.r2Variants.webp1280)
+              : null,
         albums: linksByPhoto.get(row.id) ?? [],
         createdAt: row.createdAt.toISOString(),
         updatedAt: row.updatedAt.toISOString(),

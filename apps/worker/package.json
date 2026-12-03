@@ -4,8 +4,8 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "tsx watch src/index.ts",
-    "once": "tsx src/index.ts --once",
+    "dev": "tsx watch --env-file=../../.env src/index.ts",
+    "once": "tsx --env-file=../../.env src/index.ts --once",
     "build": "tsc",
     "start": "node dist/index.js",
     "typecheck": "tsc --noEmit"

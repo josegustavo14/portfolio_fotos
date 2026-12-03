@@ -51,8 +51,20 @@ export function PhotoImage({
     .filter(Boolean)
     .join(", ");
 
+  const webpSrcSet = [
+    photo.urls.webp640 ? `${photo.urls.webp640} 640w` : null,
+    photo.urls.webp1280 ? `${photo.urls.webp1280} 1280w` : null,
+    photo.urls.webp2400 ? `${photo.urls.webp2400} 2400w` : null,
+  ]
+    .filter(Boolean)
+    .join(", ");
+
   const fallbackSrc =
-    photo.urls.webp1280 ?? photo.urls.avif1280 ?? photo.urls.avif2400;
+    photo.urls.webp1280 ??
+    photo.urls.webp2400 ??
+    photo.urls.webp640 ??
+    photo.urls.avif1280 ??
+    photo.urls.avif2400;
 
   return (
     <div
@@ -69,6 +81,9 @@ export function PhotoImage({
         <picture>
           {avifSrcSet && (
             <source type="image/avif" srcSet={avifSrcSet} sizes={sizes} />
+          )}
+          {webpSrcSet && (
+            <source type="image/webp" srcSet={webpSrcSet} sizes={sizes} />
           )}
           <img
             src={fallbackSrc}

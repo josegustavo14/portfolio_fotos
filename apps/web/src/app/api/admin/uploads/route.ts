@@ -7,10 +7,45 @@ import {
   createMultipartUpload,
   getMultipartPartUrl,
   completeMultipartUpload,
+  getPresignedPutUrl,
 } from "@portfolio/db";
+import {
+  ColorSwatchSchema,
+  ExifDataSchema,
+  HistogramDataSchema,
+} from "@portfolio/shared";
 import { isAdminRequest } from "@/lib/auth";
 
 const PART_SIZE = 5 * 1024 * 1024; // 5 MB S3/R2 minimum multipart size
+
+const PrepareBrowserSchema = z.object({
+  action: z.literal("prepare-browser"),
+  filename: z.string().min(1),
+  fileSize: z.number().int().positive(),
+});
+
+const PublishBrowserSchema = z.object({
+  action: z.literal("publish-browser"),
+  photoId: z.string().uuid(),
+  width: z.number().int().positive(),
+  height: z.number().int().positive(),
+  fileSizeBytes: z.number().int().positive(),
+  thumbhash: z.string().min(1),
+  exif: ExifDataSchema,
+  luminance: z.number().min(0).max(1),
+  dominantHue: z.number().min(0).max(360),
+  dominantHex: z.string().min(4),
+  palette: z.array(ColorSwatchSchema),
+  histogram: HistogramDataSchema,
+  keys: z.object({
+    downloadFullKey: z.string().min(1),
+    download4kKey: z.string().min(1),
+    downloadWebKey: z.string().min(1),
+    webp640: z.string().min(1),
+    webp1280: z.string().min(1),
+    webp2400: z.string().min(1),
+  }),
+});
 
 const InitSchema = z.object({
   action: z.literal("init"),
@@ -33,7 +68,23 @@ const CompleteSchema = z.object({
   ),
 });
 
-const RequestSchema = z.discriminatedUnion("action", [InitSchema, CompleteSchema]);
+const RequestSchema = z.discriminatedUnion("action", [
+  PrepareBrowserSchema,
+  PublishBrowserSchema,
+  InitSchema,
+  CompleteSchema,
+]);
+
+function makeSlug(filename: string): string {
+  const safeBase = filename
+    .replace(/\.[^.]+$/, "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-|-$/g, "");
+  return `${safeBase || "foto"}-${Date.now().toString(36)}`;
+}
 
 export async function POST(req: Request) {
   if (!(await isAdminRequest(req))) {
@@ -43,14 +94,104 @@ export async function POST(req: Request) {
   try {
     const body = RequestSchema.parse(await req.json());
 
-    if (body.action === "init") {
-      const safeBase = body.filename
-        .replace(/\.[^.]+$/, "")
-        .toLowerCase()
-        .replace(/[^a-z0-9]+/g, "-")
-        .replace(/^-|-$/g, "");
-      const slug = `${safeBase || "foto"}-${Date.now().toString(36)}`;
+    // === Browser-native instant pipeline (zero worker / zero terminal) ===
+    if (body.action === "prepare-browser") {
+      const slug = makeSlug(body.filename);
+      const [inserted] = await db
+        .insert(photos)
+        .values({
+          slug,
+          title: body.filename.replace(/\.[^.]+$/, ""),
+          originalFilename: body.filename,
+          status: "UPLOADING",
+          fileSizeBytes: body.fileSize,
+        })
+        .returning({ id: photos.id });
 
+      if (!inserted) {
+        return NextResponse.json(
+          { error: "Failed to create photo record" },
+          { status: 500 }
+        );
+      }
+
+      const id = inserted.id;
+      const keys = {
+        downloadFullKey: `downloads/${id}/original.jpg`,
+        download4kKey: `downloads/${id}/4k.jpg`,
+        downloadWebKey: `downloads/${id}/web.jpg`,
+        webp640: `public/photos/${id}/640.webp`,
+        webp1280: `public/photos/${id}/1280.webp`,
+        webp2400: `public/photos/${id}/2400.webp`,
+      };
+
+      const [
+        originalUrl,
+        download4kUrl,
+        downloadWebUrl,
+        webp640Url,
+        webp1280Url,
+        webp2400Url,
+      ] = await Promise.all([
+        getPresignedPutUrl(keys.downloadFullKey, "image/jpeg"),
+        getPresignedPutUrl(keys.download4kKey, "image/jpeg"),
+        getPresignedPutUrl(keys.downloadWebKey, "image/jpeg"),
+        getPresignedPutUrl(keys.webp640, "image/webp"),
+        getPresignedPutUrl(keys.webp1280, "image/webp"),
+        getPresignedPutUrl(keys.webp2400, "image/webp"),
+      ]);
+
+      return NextResponse.json({
+        photoId: id,
+        keys,
+        uploadUrls: {
+          original: originalUrl,
+          download4k: download4kUrl,
+          downloadWeb: downloadWebUrl,
+          webp640: webp640Url,
+          webp1280: webp1280Url,
+          webp2400: webp2400Url,
+        },
+      });
+    }
+
+    if (body.action === "publish-browser") {
+      await db
+        .update(photos)
+        .set({
+          status: "READY",
+          width: body.width,
+          height: body.height,
+          fileSizeBytes: body.fileSizeBytes,
+          thumbhash: body.thumbhash,
+          exif: body.exif,
+          luminance: body.luminance,
+          dominantHue: body.dominantHue,
+          dominantHex: body.dominantHex,
+          palette: body.palette,
+          histogram: body.histogram,
+          r2DownloadFullKey: body.keys.downloadFullKey,
+          r2Download4kKey: body.keys.download4kKey,
+          r2DownloadWebKey: body.keys.downloadWebKey,
+          r2Variants: {
+            webp640: body.keys.webp640,
+            webp1280: body.keys.webp1280,
+            webp2400: body.keys.webp2400,
+          },
+          updatedAt: new Date(),
+        })
+        .where(eq(photos.id, body.photoId));
+
+      return NextResponse.json({
+        ok: true,
+        photoId: body.photoId,
+        status: "READY",
+      });
+    }
+
+    // === Optional multipart staging + worker queue path ===
+    if (body.action === "init") {
+      const slug = makeSlug(body.filename);
       const [inserted] = await db
         .insert(photos)
         .values({
@@ -91,7 +232,6 @@ export async function POST(req: Request) {
 
     await completeMultipartUpload(body.key, body.uploadId, body.parts);
 
-    // Enqueue directly in PostgreSQL (status = QUEUED) for the on-demand local Mac worker
     await db
       .update(photos)
       .set({
@@ -102,7 +242,11 @@ export async function POST(req: Request) {
       })
       .where(eq(photos.id, body.photoId));
 
-    return NextResponse.json({ ok: true, photoId: body.photoId, status: "QUEUED" });
+    return NextResponse.json({
+      ok: true,
+      photoId: body.photoId,
+      status: "QUEUED",
+    });
   } catch (error) {
     const message = error instanceof Error ? error.message : "Invalid request";
     return NextResponse.json({ error: message }, { status: 400 });

@@ -37,7 +37,9 @@ export interface PublicPhoto {
     avif640: string | null;
     avif1280: string | null;
     avif2400: string | null;
+    webp640: string | null;
     webp1280: string | null;
+    webp2400: string | null;
   };
   albums: { id: string; slug: string; title: string }[];
 }
@@ -81,7 +83,9 @@ export function mapPhotoRowToPublic(
       avif640: v?.avif640 ? getPublicAssetUrl(v.avif640) : null,
       avif1280: v?.avif1280 ? getPublicAssetUrl(v.avif1280) : null,
       avif2400: v?.avif2400 ? getPublicAssetUrl(v.avif2400) : null,
+      webp640: v?.webp640 ? getPublicAssetUrl(v.webp640) : null,
       webp1280: v?.webp1280 ? getPublicAssetUrl(v.webp1280) : null,
+      webp2400: v?.webp2400 ? getPublicAssetUrl(v.webp2400) : null,
     },
     albums: linkedAlbums,
   };

@@ -56,7 +56,9 @@ export const photos = pgTable(
       avif640?: string;
       avif1280?: string;
       avif2400?: string;
+      webp640?: string;
       webp1280?: string;
+      webp2400?: string;
     }>(),
 
     downloadCount: integer("download_count").notNull().default(0),

@@ -105,6 +105,24 @@ export async function getPresignedDownloadUrl(
   );
 }
 
+export async function getPresignedPutUrl(
+  key: string,
+  contentType: string,
+  cacheControl = "public, max-age=31536000, immutable",
+  expiresInSeconds = 900
+) {
+  return getSignedUrl(
+    s3Client,
+    new PutObjectCommand({
+      Bucket: S3_BUCKET,
+      Key: key,
+      ContentType: contentType,
+      CacheControl: cacheControl,
+    }),
+    { expiresIn: expiresInSeconds }
+  );
+}
+
 export async function putBufferObject(
   key: string,
   body: Buffer,
