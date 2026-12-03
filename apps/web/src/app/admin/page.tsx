@@ -4,6 +4,8 @@ import { useCallback, useEffect, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
+  Archive,
+  ArchiveRestore,
   Check,
   FolderPlus,
   Images,
@@ -21,6 +23,7 @@ import {
   processPhotoInBrowser,
 } from "@/lib/browser-image-pipeline";
 import { CameraSyncPanel } from "@/components/CameraSyncPanel";
+import { CameraSyncLiveBanner } from "@/components/CameraSyncLiveBanner";
 
 interface AdminPhoto {
   id: string;
@@ -61,6 +64,7 @@ interface PhotoCounts {
   queued: number;
   processing: number;
   ready: number;
+  archived: number;
   failed: number;
 }
 
@@ -87,6 +91,11 @@ function statusBadge(status: PhotoStatus) {
       return {
         label: "● PRONTO",
         cls: "text-emerald-400 border-emerald-500/30 bg-emerald-500/10",
+      };
+    case "ARCHIVED":
+      return {
+        label: "◫ ARQUIVADA",
+        cls: "text-zinc-400 border-zinc-600/60 bg-zinc-800/60",
       };
     case "PROCESSING":
       return {
@@ -121,8 +130,15 @@ export default function AdminPage() {
     queued: 0,
     processing: 0,
     ready: 0,
+    archived: 0,
     failed: 0,
   });
+  const [photoFilter, setPhotoFilter] = useState<"all" | "ready" | "archived">(
+    "all"
+  );
+  const [togglingArchiveId, setTogglingArchiveId] = useState<string | null>(
+    null
+  );
   const [albums, setAlbums] = useState<AdminAlbum[]>([]);
   const [loading, setLoading] = useState(true);
   const [activeUploads, setActiveUploads] = useState<ActiveUpload[]>([]);
@@ -519,6 +535,23 @@ export default function AdminPage() {
     await loadData();
   };
 
+  const handleToggleArchive = async (photo: AdminPhoto) => {
+    setTogglingArchiveId(photo.id);
+    try {
+      const nextArchived = photo.status !== "ARCHIVED";
+      const res = await fetch(`/api/admin/photos/${photo.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ archived: nextArchived }),
+      });
+      if (res.ok) {
+        await loadData();
+      }
+    } finally {
+      setTogglingArchiveId(null);
+    }
+  };
+
   const handleDeletePhoto = async (photo: AdminPhoto) => {
     if (
       !window.confirm(
@@ -633,7 +666,14 @@ export default function AdminPage() {
       (a, b) =>
         new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
     );
-  const queuePhotos = photos.filter((p) => p.status !== "READY");
+  const queuePhotos = photos.filter(
+    (p) => p.status !== "READY" && p.status !== "ARCHIVED"
+  );
+  const filteredPhotos = photos.filter((p) => {
+    if (photoFilter === "ready") return p.status === "READY";
+    if (photoFilter === "archived") return p.status === "ARCHIVED";
+    return true;
+  });
 
   return (
     <div className="flex min-h-screen bg-[var(--color-bg-canvas)]">
@@ -682,7 +722,7 @@ export default function AdminPage() {
               Cloudflare R2 · Egress $0
             </p>
             <p className="mt-1.5 text-[var(--color-text-primary)]">
-              {counts.ready} prontas · {counts.queued} na fila
+              {counts.ready} prontas · {counts.archived} arquivadas
             </p>
             <p className="mt-0.5 text-[11px] text-[var(--color-text-muted)]">
               Processamento direto no navegador
@@ -774,6 +814,8 @@ export default function AdminPage() {
             <LogOut className="h-4 w-4" />
           </button>
         </div>
+
+        <CameraSyncLiveBanner onRefresh={loadData} />
 
         {tab === "upload" && (
           <>
@@ -951,18 +993,56 @@ export default function AdminPage() {
 
         {tab === "photos" && (
           <section className="space-y-4">
-            {photos.length === 0 ? (
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex flex-wrap gap-2">
+                {(
+                  [
+                    ["all", `Todas (${counts.total})`],
+                    ["ready", `Publicadas (${counts.ready})`],
+                    ["archived", `Arquivadas (${counts.archived})`],
+                  ] as const
+                ).map(([key, label]) => (
+                  <button
+                    key={key}
+                    type="button"
+                    onClick={() => setPhotoFilter(key)}
+                    className={`cursor-pointer rounded-full border px-3.5 py-1.5 font-mono text-xs transition ${
+                      photoFilter === key
+                        ? "border-[var(--color-accent-primary)] bg-[var(--color-accent-primary)]/15 text-[var(--color-accent-primary)]"
+                        : "border-[var(--color-border-subtle)] bg-[var(--color-bg-surface)] text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)]"
+                    }`}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+              {photoFilter === "archived" && counts.archived > 0 && (
+                <p className="text-xs text-[var(--color-text-muted)]">
+                  Fotos arquivadas ficam ocultas do portfólio público e não são
+                  reenviadas pela câmera.
+                </p>
+              )}
+            </div>
+
+            {filteredPhotos.length === 0 ? (
               <div className="rounded-xl border border-dashed border-[var(--color-border-subtle)] bg-[var(--color-bg-surface)] p-12 text-center text-sm text-[var(--color-text-secondary)]">
-                Nenhuma fotografia no acervo ainda.
+                {photoFilter === "archived"
+                  ? "Nenhuma fotografia arquivada."
+                  : photoFilter === "ready"
+                    ? "Nenhuma fotografia publicada no momento."
+                    : "Nenhuma fotografia no acervo ainda."}
               </div>
             ) : (
               <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-                {photos.map((photo) => {
+                {filteredPhotos.map((photo) => {
                   const badge = statusBadge(photo.status);
+                  const isArchived = photo.status === "ARCHIVED";
                   return (
                     <div
                       key={photo.id}
-                      className="flex gap-4 rounded-xl border border-[var(--color-border-subtle)] bg-[var(--color-bg-surface)] p-4"
+                      className={`flex gap-4 rounded-xl border border-[var(--color-border-subtle)] bg-[var(--color-bg-surface)] p-4 transition ${
+                        isArchived ? "opacity-75" : ""
+                      }`}
                     >
                       <div
                         className="h-24 w-24 shrink-0 overflow-hidden rounded border border-[var(--color-border-subtle)]"
@@ -974,7 +1054,9 @@ export default function AdminPage() {
                           <img
                             src={photo.previewUrl}
                             alt={photo.title}
-                            className="h-full w-full object-cover"
+                            className={`h-full w-full object-cover ${
+                              isArchived ? "grayscale-[40%]" : ""
+                            }`}
                           />
                         )}
                       </div>
@@ -1000,7 +1082,7 @@ export default function AdminPage() {
                           <span
                             className={`shrink-0 rounded-full border px-2 py-0.5 font-mono text-[10px] ${badge.cls}`}
                           >
-                            {photo.status}
+                            {isArchived ? "ARQUIVADA" : photo.status}
                           </span>
                         </div>
 
@@ -1026,6 +1108,30 @@ export default function AdminPage() {
                             <Pencil className="h-3 w-3" />
                             <span>Editar</span>
                           </button>
+                          {(photo.status === "READY" || isArchived) && (
+                            <button
+                              type="button"
+                              disabled={togglingArchiveId === photo.id}
+                              onClick={() => void handleToggleArchive(photo)}
+                              className={`flex cursor-pointer items-center gap-1 rounded-md border px-2.5 py-1 text-xs transition disabled:opacity-50 ${
+                                isArchived
+                                  ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-400 hover:bg-emerald-500/20"
+                                  : "border-[var(--color-border-subtle)] text-[var(--color-text-secondary)] hover:border-amber-500/40 hover:text-amber-300"
+                              }`}
+                            >
+                              {isArchived ? (
+                                <>
+                                  <ArchiveRestore className="h-3 w-3" />
+                                  <span>Restaurar</span>
+                                </>
+                              ) : (
+                                <>
+                                  <Archive className="h-3 w-3" />
+                                  <span>Arquivar</span>
+                                </>
+                              )}
+                            </button>
+                          )}
                           {photo.status === "READY" && (
                             <Link
                               href={`/foto/${photo.slug}`}

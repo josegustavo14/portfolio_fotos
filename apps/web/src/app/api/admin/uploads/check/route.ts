@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { eq, isNotNull } from "drizzle-orm";
+import { inArray, isNotNull } from "drizzle-orm";
 import { z } from "zod";
 import { db, photos } from "@portfolio/db";
 import {
@@ -37,7 +37,7 @@ export async function POST(req: Request) {
         perceptualHash: photos.perceptualHash,
       })
       .from(photos)
-      .where(eq(photos.status, "READY"));
+      .where(inArray(photos.status, ["READY", "ARCHIVED"]));
 
     const byContentHash = new Map<
       string,

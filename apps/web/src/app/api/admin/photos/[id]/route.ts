@@ -10,6 +10,7 @@ const PatchPhotoSchema = z.object({
   aiTags: z.array(z.string().min(1).max(40)).max(20).optional(),
   albumIds: z.array(z.string().uuid()).optional(),
   requeue: z.boolean().optional(),
+  archived: z.boolean().optional(),
 });
 
 export async function PATCH(
@@ -47,6 +48,11 @@ export async function PATCH(
     }
     if (body.requeue && existing.r2StagingKey) {
       updateValues.status = "QUEUED";
+    }
+    if (body.archived === true && existing.status === "READY") {
+      updateValues.status = "ARCHIVED";
+    } else if (body.archived === false && existing.status === "ARCHIVED") {
+      updateValues.status = "READY";
     }
 
     await db.update(photos).set(updateValues).where(eq(photos.id, id));

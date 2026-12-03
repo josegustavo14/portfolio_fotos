@@ -25,7 +25,7 @@ export async function GET(
     : eq(photos.slug, id);
 
   const [photo] = await db.select().from(photos).where(condition).limit(1);
-  if (!photo) {
+  if (!photo || photo.status !== "READY") {
     return NextResponse.json({ error: "Photo not found" }, { status: 404 });
   }
 

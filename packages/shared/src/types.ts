@@ -5,6 +5,7 @@ export const PhotoStatusSchema = z.enum([
   "QUEUED",
   "PROCESSING",
   "READY",
+  "ARCHIVED",
   "FAILED",
 ]);
 export type PhotoStatus = z.infer<typeof PhotoStatusSchema>;

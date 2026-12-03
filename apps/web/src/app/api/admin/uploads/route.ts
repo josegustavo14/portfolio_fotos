@@ -116,10 +116,12 @@ export async function POST(req: Request) {
       let photoId: string;
 
       if (duplicate) {
-        if (duplicate.status === "READY") {
+        if (duplicate.status === "READY" || duplicate.status === "ARCHIVED") {
+          const suffix =
+            duplicate.status === "ARCHIVED" ? " (arquivada)" : "";
           return NextResponse.json(
             {
-              error: `Imagem duplicada: já existe no acervo como "${duplicate.title}"`,
+              error: `Imagem duplicada: já existe no acervo como "${duplicate.title}"${suffix}`,
               duplicate,
             },
             { status: 409 }

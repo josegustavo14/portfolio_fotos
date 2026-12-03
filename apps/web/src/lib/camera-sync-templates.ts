@@ -114,6 +114,45 @@ class CameraSyncAgent: NSObject, ICDeviceBrowserDelegate, ICCameraDeviceDelegate
         return device.uuidString ?? device.name ?? "unknown-camera"
     }
 
+    private func reportStatus(
+        state: String,
+        cameraName: String,
+        totalFiles: Int = 0,
+        completedFiles: Int = 0,
+        uploaded: Int = 0,
+        duplicates: Int = 0,
+        failed: Int = 0,
+        deleted: Int = 0,
+        currentFile: String? = nil,
+        message: String
+    ) {
+        if dryRun { return }
+        let base = config.apiUrl.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        guard let url = URL(string: "\(base)/api/admin/camera-sync/status") else { return }
+        var req = URLRequest(url: url)
+        req.httpMethod = "POST"
+        req.timeoutInterval = 5
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        req.setValue("Bearer \(config.token)", forHTTPHeaderField: "Authorization")
+
+        var payload: [String: Any] = [
+            "state": state,
+            "cameraName": cameraName,
+            "totalFiles": totalFiles,
+            "completedFiles": completedFiles,
+            "uploaded": uploaded,
+            "duplicates": duplicates,
+            "failed": failed,
+            "deleted": deleted,
+            "message": message
+        ]
+        if let currentFile = currentFile {
+            payload["currentFile"] = currentFile
+        }
+        req.httpBody = try? JSONSerialization.data(withJSONObject: payload)
+        URLSession.shared.dataTask(with: req) { _, _, _ in }.resume()
+    }
+
     // MARK: - ICDeviceBrowserDelegate
 
     func deviceBrowser(_ browser: ICDeviceBrowser, didAdd device: ICDevice, moreComing: Bool) {
@@ -132,6 +171,7 @@ class CameraSyncAgent: NSObject, ICDeviceBrowserDelegate, ICCameraDeviceDelegate
 
         log("Câmera detectada: \(name) (\(key))")
         notify(title: "Portfólio Auto-Sync", message: "\(name) detectada. Lendo fotos...")
+        reportStatus(state: "detecting", cameraName: name, message: "Câmera conectada. Lendo catálogo de fotos...")
 
         isSyncing = true
         activeCamera = cam
@@ -156,8 +196,10 @@ class CameraSyncAgent: NSObject, ICDeviceBrowserDelegate, ICCameraDeviceDelegate
 
     func device(_ device: ICDevice, didOpenSessionWithError error: Error?) {
         if let error = error {
-            log("Erro ao abrir sessão com \(device.name ?? "câmera"): \(error.localizedDescription)")
+            let camName = device.name ?? "Câmera"
+            log("Erro ao abrir sessão com \(camName): \(error.localizedDescription)")
             notify(title: "Portfólio Auto-Sync", message: "Falha ao abrir sessão com a câmera: \(error.localizedDescription)")
+            reportStatus(state: "error", cameraName: camName, message: "Falha ao abrir sessão com a câmera: \(error.localizedDescription)")
             cleanupCurrentSync(markSynced: false)
             return
         }
@@ -176,10 +218,19 @@ class CameraSyncAgent: NSObject, ICDeviceBrowserDelegate, ICCameraDeviceDelegate
 
         if images.isEmpty {
             notify(title: "Portfólio Auto-Sync", message: "\(camName): nenhuma foto nova para enviar.")
+            reportStatus(state: "done", cameraName: camName, message: "Nenhuma foto encontrada na câmera.")
             device.requestCloseSession()
             cleanupCurrentSync(markSynced: true)
             return
         }
+
+        reportStatus(
+            state: "downloading",
+            cameraName: camName,
+            totalFiles: images.count,
+            completedFiles: 0,
+            message: "Baixando \(images.count) foto(s) da câmera..."
+        )
 
         let sessionTmp = FileManager.default.temporaryDirectory
             .appendingPathComponent("portfolio-camera-sync-\(UUID().uuidString)", isDirectory: true)
@@ -228,6 +279,14 @@ class CameraSyncAgent: NSObject, ICDeviceBrowserDelegate, ICCameraDeviceDelegate
 
         fileById[itemId] = file
         log("Baixando (\(currentIndex + 1)/\(pendingFiles.count)): \(originalName)")
+        reportStatus(
+            state: "downloading",
+            cameraName: cam.name ?? "Câmera",
+            totalFiles: pendingFiles.count,
+            completedFiles: currentIndex,
+            currentFile: originalName,
+            message: "Baixando da câmera (\(currentIndex + 1)/\(pendingFiles.count)): \(originalName)"
+        )
 
         let options: [ICDownloadOption: Any] = [
             .downloadsDirectoryURL: subDir,
@@ -307,7 +366,7 @@ class CameraSyncAgent: NSObject, ICDeviceBrowserDelegate, ICCameraDeviceDelegate
         DispatchQueue.global(qos: .userInitiated).async {
             let proc = Process()
             proc.executableURL = URL(fileURLWithPath: self.config.nodePath)
-            var args = [self.processorPath, manifestURL.path, configPath, resultURL.path]
+            var args = [self.processorPath, manifestURL.path, configPath, resultURL.path, "--camera", camName]
             if self.dryRun {
                 args.append("--dry-run")
             }
@@ -320,6 +379,7 @@ class CameraSyncAgent: NSObject, ICDeviceBrowserDelegate, ICCameraDeviceDelegate
                 DispatchQueue.main.async {
                     log("Erro ao executar processador Node (\(self.config.nodePath)): \(error)")
                     notify(title: "Portfólio Auto-Sync", message: "Erro ao executar Node: \(error.localizedDescription)")
+                    self.reportStatus(state: "error", cameraName: camName, message: "Erro ao executar Node: \(error.localizedDescription)")
                     cam.requestCloseSession()
                     self.cleanupCurrentSync(markSynced: false)
                 }
@@ -333,6 +393,7 @@ class CameraSyncAgent: NSObject, ICDeviceBrowserDelegate, ICCameraDeviceDelegate
                 guard let res = result else {
                     log("Processador encerrou (status \(proc.terminationStatus)) sem result.json válido.")
                     notify(title: "Portfólio Auto-Sync", message: "Falha no processamento das fotos. Nenhuma foto foi apagada.")
+                    self.reportStatus(state: "error", cameraName: camName, message: "Falha no processamento das fotos. Nenhuma foto foi apagada.")
                     cam.requestCloseSession()
                     self.cleanupCurrentSync(markSynced: false)
                     return
@@ -343,6 +404,16 @@ class CameraSyncAgent: NSObject, ICDeviceBrowserDelegate, ICCameraDeviceDelegate
 
                 if !filesToDelete.isEmpty {
                     log("Apagando \(filesToDelete.count) foto(s) confirmada(s) da câmera...")
+                    self.reportStatus(
+                        state: "deleting",
+                        cameraName: camName,
+                        totalFiles: self.manifestItems.count,
+                        completedFiles: self.manifestItems.count,
+                        uploaded: res.uploaded,
+                        duplicates: res.duplicates,
+                        failed: res.failed,
+                        message: "Removendo \(filesToDelete.count) foto(s) confirmada(s) da câmera..."
+                    )
                     _ = cam.requestDeleteFiles(
                         filesToDelete,
                         deleteFailed: { failedMap in
@@ -388,6 +459,17 @@ class CameraSyncAgent: NSObject, ICDeviceBrowserDelegate, ICCameraDeviceDelegate
         let summary = parts.isEmpty ? "Nenhuma alteração." : parts.joined(separator: " · ")
         log("Concluído (\(camName)): \(summary)")
         notify(title: "Portfólio Auto-Sync", message: "\(camName): \(summary)")
+        reportStatus(
+            state: result.failed > 0 && result.uploaded == 0 && result.duplicates == 0 ? "error" : "done",
+            cameraName: camName,
+            totalFiles: manifestItems.count,
+            completedFiles: manifestItems.count,
+            uploaded: result.uploaded,
+            duplicates: result.duplicates,
+            failed: result.failed,
+            deleted: deletedCount,
+            message: summary
+        )
     }
 
     private func cleanupCurrentSync(markSynced: Bool) {
@@ -486,6 +568,8 @@ import { rgbaToThumbHash } from "thumbhash";
 
 const [, , manifestPath, configPath, resultPath, ...extraArgs] = process.argv;
 const DRY_RUN = extraArgs.includes("--dry-run");
+const camFlagIdx = extraArgs.indexOf("--camera");
+const CAMERA_NAME = camFlagIdx >= 0 && extraArgs[camFlagIdx + 1] ? extraArgs[camFlagIdx + 1] : "Câmera USB";
 
 if (!manifestPath || !configPath || !resultPath) {
   console.error("Usage: node sync-processor.mjs <manifest.json> <config.json> <result.json> [--dry-run]");
@@ -809,6 +893,34 @@ async function main() {
     errors: [],
   };
 
+  async function reportStatus(patch) {
+    if (DRY_RUN) return;
+    try {
+      await fetch(apiUrl + "/api/admin/camera-sync/status", {
+        method: "POST",
+        headers: authHeaders,
+        body: JSON.stringify({
+          state: "processing",
+          cameraName: CAMERA_NAME,
+          totalFiles: manifest.length,
+          completedFiles: result.uploaded + result.duplicates + result.failed,
+          uploaded: result.uploaded,
+          duplicates: result.duplicates,
+          failed: result.failed,
+          deleted: 0,
+          currentFile: null,
+          ...patch,
+        }),
+      });
+    } catch {
+      // Non-blocking status update
+    }
+  }
+
+  await reportStatus({
+    message: "Calculando SHA-256 e verificando duplicatas no acervo...",
+  });
+
   // 1. Compute SHA-256 of raw camera files
   const entries = [];
   for (const item of manifest) {
@@ -850,7 +962,8 @@ async function main() {
 
     const checkData = await checkRes.json();
     for (const r of checkData.results ?? []) {
-      if (r.status === "exact_duplicate" && r.match && r.match.status === "READY") {
+      const st = r.match?.status;
+      if (r.status === "exact_duplicate" && (st === "READY" || st === "ARCHIVED")) {
         exactReadyDuplicates.set(r.localId, r.match);
       }
     }
@@ -859,13 +972,18 @@ async function main() {
   const confirmedBatchHashes = new Set();
 
   // 3. Process and upload each unique image
-  for (const entry of entries) {
+  for (let idx = 0; idx < entries.length; idx++) {
+    const entry = entries[idx];
     const existing = exactReadyDuplicates.get(entry.id);
     if (existing) {
       log("[duplicata] " + entry.filename + ' já existe no acervo como "' + existing.title + '" (segura para remover da câmera)');
       result.duplicates++;
       result.safeToDeleteIds.push(entry.id);
       confirmedBatchHashes.add(entry.sha256);
+      await reportStatus({
+        currentFile: entry.filename,
+        message: "Duplicata ignorada (" + (idx + 1) + "/" + entries.length + "): " + entry.filename,
+      });
       continue;
     }
 
@@ -884,6 +1002,10 @@ async function main() {
 
     try {
       log("[processando] " + entry.filename + "...");
+      await reportStatus({
+        currentFile: entry.filename,
+        message: "Processando e enviando (" + (idx + 1) + "/" + entries.length + "): " + entry.filename,
+      });
       const processed = await processPhotoBuffer(
         entry.buf,
         entry.sha256,
@@ -904,7 +1026,8 @@ async function main() {
 
       if (prepRes.status === 409) {
         const dupBody = await prepRes.json().catch(() => ({}));
-        if (dupBody?.duplicate?.status === "READY") {
+        const dupStatus = dupBody?.duplicate?.status;
+        if (dupStatus === "READY" || dupStatus === "ARCHIVED") {
           log("[duplicata] " + entry.filename + " já confirmada no servidor.");
           result.duplicates++;
           result.safeToDeleteIds.push(entry.id);
@@ -967,6 +1090,10 @@ async function main() {
       result.uploaded++;
       result.safeToDeleteIds.push(entry.id);
       confirmedBatchHashes.add(entry.sha256);
+      await reportStatus({
+        currentFile: entry.filename,
+        message: "Publicada (" + (idx + 1) + "/" + entries.length + "): " + entry.filename,
+      });
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       log("[erro] " + entry.filename + ": " + msg + " (mantida na câmera por segurança)");

@@ -40,6 +40,7 @@ export async function GET(req: Request) {
       queued: 0,
       processing: 0,
       ready: 0,
+      archived: 0,
       failed: 0,
     };
 
@@ -48,6 +49,7 @@ export async function GET(req: Request) {
       else if (row.status === "QUEUED") counts.queued++;
       else if (row.status === "PROCESSING") counts.processing++;
       else if (row.status === "READY") counts.ready++;
+      else if (row.status === "ARCHIVED") counts.archived++;
       else if (row.status === "FAILED") counts.failed++;
 
       return {

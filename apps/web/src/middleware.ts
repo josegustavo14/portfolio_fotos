@@ -10,7 +10,8 @@ function isCameraSyncBearerRoute(pathname: string): boolean {
   return (
     pathname === "/api/admin/uploads" ||
     pathname === "/api/admin/uploads/check" ||
-    pathname === "/api/admin/camera-sync/install"
+    pathname === "/api/admin/camera-sync/install" ||
+    pathname === "/api/admin/camera-sync/status"
   );
 }
 
