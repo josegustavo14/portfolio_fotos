@@ -29,12 +29,6 @@ export function RgbHistogram({ data, luminance }: RgbHistogramProps) {
 
   const width = 360;
   const height = 88;
-  const keyLabel =
-    luminance <= 0.45
-      ? "Low-Key · Modo Dark"
-      : luminance >= 0.55
-        ? "High-Key · Modo Light"
-        : "Mid-Key · Equilibrada";
 
   const toggle = (k: keyof typeof channels) =>
     setChannels((prev) => ({ ...prev, [k]: !prev[k] }));
@@ -43,7 +37,7 @@ export function RgbHistogram({ data, luminance }: RgbHistogramProps) {
     <div className="space-y-3">
       <div className="flex items-center justify-between">
         <span className="text-[11px] font-semibold tracking-[0.08em] text-[var(--color-text-muted)] uppercase">
-          Histograma RGB &amp; Luz
+          Histograma RGB
         </span>
         <div className="flex items-center gap-1.5 font-mono text-xs">
           {(["r", "g", "b", "luma"] as const).map((ch) => (
@@ -111,7 +105,7 @@ export function RgbHistogram({ data, luminance }: RgbHistogramProps) {
           )}
         </svg>
         <p className="mt-2 font-mono text-[11px] text-[var(--color-text-secondary)]">
-          Claridade OKLCH: L = {luminance.toFixed(2)} ({keyLabel})
+          Luminosidade média: {Math.round(luminance * 100)}%
         </p>
       </div>
     </div>

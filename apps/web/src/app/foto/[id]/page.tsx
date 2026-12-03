@@ -174,8 +174,8 @@ export default async function PhotoDetailPage({
                 <span>Baixar Original Full-Res</span>
               </a>
               <p className="font-mono text-[11px] text-[var(--color-text-muted)]">
-                {photo.width} × {photo.height} px · JPEG 98% ·{" "}
-                {formatBytes(photo.fileSizeBytes)} · Sem GPS
+                {photo.width} × {photo.height} px · JPEG ·{" "}
+                {formatBytes(photo.fileSizeBytes)}
               </p>
               <div className="grid grid-cols-2 gap-2.5">
                 <a

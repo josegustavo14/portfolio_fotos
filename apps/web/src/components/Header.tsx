@@ -59,7 +59,7 @@ export function Header() {
             className="hidden items-center gap-2 rounded-full border border-[var(--color-border-subtle)] bg-[var(--color-bg-surface)] px-3.5 py-2 font-mono text-xs text-[var(--color-text-muted)] transition hover:border-[var(--color-accent-primary)] md:flex"
           >
             <Search className="h-3.5 w-3.5" />
-            <span>Busca semântica...</span>
+            <span>Buscar...</span>
           </Link>
 
           <button

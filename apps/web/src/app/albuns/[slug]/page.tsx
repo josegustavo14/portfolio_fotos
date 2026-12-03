@@ -88,13 +88,6 @@ export default async function AlbumDetailPage({
                     style={{ aspectRatio }}
                   >
                     <PhotoImage photo={photo} priority={idx < 3} />
-                    <div className="absolute bottom-3 left-3 flex items-center gap-1.5 rounded-full bg-black/75 px-2.5 py-1 font-mono text-[11px] text-white backdrop-blur-sm">
-                      <span
-                        className="h-2 w-2 rounded-full"
-                        style={{ backgroundColor: photo.dominantHex }}
-                      />
-                      <span>L {photo.luminance.toFixed(2)}</span>
-                    </div>
                   </div>
                   <div className="mt-2.5 flex items-center justify-between gap-2">
                     <span className="truncate text-sm text-[var(--color-text-primary)]">

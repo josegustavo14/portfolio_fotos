@@ -18,17 +18,13 @@ export function GalleryClient({ initialPhotos }: GalleryClientProps) {
   const [selectedHex, setSelectedHex] = useState<string>("all");
   const [sortMode, setSortMode] = useState<"chromatic" | "recent">("chromatic");
   const [searchResults, setSearchResults] = useState<PublicPhoto[] | null>(null);
-  const [searchEngine, setSearchEngine] = useState<"semantic" | "lexical" | null>(
-    null
-  );
   const [searching, setSearching] = useState(false);
 
-  // Debounced semantic/lexical search via /api/photos/search
+  // Debounced search via /api/photos/search
   useEffect(() => {
     const trimmed = query.trim();
     if (trimmed.length < 2) {
       setSearchResults(null);
-      setSearchEngine(null);
       setSearching(false);
       return;
     }
@@ -47,11 +43,9 @@ export function GalleryClient({ initialPhotos }: GalleryClientProps) {
           photos: PublicPhoto[];
         };
         setSearchResults(data.photos);
-        setSearchEngine(data.mode);
       } catch (err) {
         if ((err as { name?: string }).name !== "AbortError") {
           setSearchResults(null);
-          setSearchEngine(null);
         }
       } finally {
         setSearching(false);
@@ -120,12 +114,10 @@ export function GalleryClient({ initialPhotos }: GalleryClientProps) {
       <div className="flex flex-col justify-between gap-6 md:flex-row md:items-center">
         <div>
           <p className="font-sans text-[11px] font-semibold tracking-[0.12em] text-[var(--color-accent-primary)] uppercase">
-            Galeria por Luz &amp; Cor
+            Galeria
           </p>
           <h1 className="mt-1 font-serif text-4xl text-[var(--color-text-primary)]">
-            {theme === "dark"
-              ? "Chave Escura · Low-Key (L ≤ 0.45)"
-              : "Chave Clara · High-Key (L ≥ 0.55)"}
+            {theme === "dark" ? "Tons Escuros" : "Tons Claros"}
           </h1>
         </div>
 
@@ -143,7 +135,7 @@ export function GalleryClient({ initialPhotos }: GalleryClientProps) {
             }`}
           >
             <Moon className="h-3.5 w-3.5" />
-            <span>Dark · Baixa Luz</span>
+            <span>Escuras</span>
           </button>
           <button
             type="button"
@@ -158,7 +150,7 @@ export function GalleryClient({ initialPhotos }: GalleryClientProps) {
             }`}
           >
             <Sun className="h-3.5 w-3.5" />
-            <span>Light · Alta Luz</span>
+            <span>Claras</span>
           </button>
         </div>
       </div>
@@ -175,7 +167,7 @@ export function GalleryClient({ initialPhotos }: GalleryClientProps) {
               type="text"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder='Busca semântica: tente "chuva à noite", "névoa", "arquitetura"...'
+              placeholder="Buscar fotografias..."
               className="w-full bg-transparent text-sm text-[var(--color-text-primary)] placeholder:text-[var(--color-text-muted)] focus:outline-none"
             />
             {query && (
@@ -198,54 +190,44 @@ export function GalleryClient({ initialPhotos }: GalleryClientProps) {
             aria-label="Ordenação da galeria"
             className="rounded-lg border border-[var(--color-border-subtle)] bg-[var(--color-bg-elevated)] px-4 py-2.5 font-mono text-xs text-[var(--color-text-secondary)] focus:border-[var(--color-accent-primary)] focus:outline-none"
           >
-            <option value="chromatic">Ordenar: Espectro Cromático (OKLCH)</option>
+            <option value="chromatic">Ordenar: Por Cor</option>
             <option value="recent">Ordenar: Mais Recentes</option>
           </select>
         </div>
 
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="mr-1 text-[11px] font-semibold tracking-[0.08em] text-[var(--color-text-muted)] uppercase">
-              Grade de Cor:
-            </span>
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="mr-1 text-[11px] font-semibold tracking-[0.08em] text-[var(--color-text-muted)] uppercase">
+            Cor:
+          </span>
+          <button
+            type="button"
+            onClick={() => setSelectedHex("all")}
+            className={`cursor-pointer rounded-full border px-3 py-1 font-mono text-xs transition ${
+              selectedHex === "all"
+                ? "border-[var(--color-accent-primary)] bg-[var(--color-bg-elevated)] text-[var(--color-text-primary)]"
+                : "border-[var(--color-border-subtle)] text-[var(--color-text-secondary)]"
+            }`}
+          >
+            Todas ({tonalPool.length})
+          </button>
+          {colorSwatches.map((sw) => (
             <button
+              key={sw.hex}
               type="button"
-              onClick={() => setSelectedHex("all")}
-              className={`cursor-pointer rounded-full border px-3 py-1 font-mono text-xs transition ${
-                selectedHex === "all"
+              onClick={() => setSelectedHex(sw.hex)}
+              className={`flex cursor-pointer items-center gap-2 rounded-full border px-3 py-1 font-mono text-xs transition ${
+                selectedHex === sw.hex
                   ? "border-[var(--color-accent-primary)] bg-[var(--color-bg-elevated)] text-[var(--color-text-primary)]"
                   : "border-[var(--color-border-subtle)] text-[var(--color-text-secondary)]"
               }`}
             >
-              Todas ({tonalPool.length})
+              <span
+                className="h-3 w-3 rounded-full border border-white/15"
+                style={{ backgroundColor: sw.hex }}
+              />
+              <span>{sw.hex}</span>
             </button>
-            {colorSwatches.map((sw) => (
-              <button
-                key={sw.hex}
-                type="button"
-                onClick={() => setSelectedHex(sw.hex)}
-                className={`flex cursor-pointer items-center gap-2 rounded-full border px-3 py-1 font-mono text-xs transition ${
-                  selectedHex === sw.hex
-                    ? "border-[var(--color-accent-primary)] bg-[var(--color-bg-elevated)] text-[var(--color-text-primary)]"
-                    : "border-[var(--color-border-subtle)] text-[var(--color-text-secondary)]"
-                }`}
-              >
-                <span
-                  className="h-3 w-3 rounded-full border border-white/15"
-                  style={{ backgroundColor: sw.hex }}
-                />
-                <span>{sw.hex}</span>
-              </button>
-            ))}
-          </div>
-
-          {searchEngine && (
-            <span className="font-mono text-[11px] text-[var(--color-accent-primary)]">
-              {searchEngine === "semantic"
-                ? "✦ Busca vetorial (pgvector)"
-                : "Busca por texto & tags"}
-            </span>
-          )}
+          ))}
         </div>
       </div>
 
@@ -254,12 +236,12 @@ export function GalleryClient({ initialPhotos }: GalleryClientProps) {
           <p className="font-serif text-3xl text-[var(--color-text-primary)]">
             {initialPhotos.length === 0
               ? "Nenhuma fotografia publicada ainda"
-              : "Nenhuma foto encontrada neste filtro"}
+              : "Nenhuma foto encontrada"}
           </p>
           <p className="mt-2 text-sm text-[var(--color-text-secondary)]">
             {initialPhotos.length === 0
-              ? "Envie suas primeiras fotos no painel /admin e rode o worker local no Mac para processá-las."
-              : "Experimente alternar entre Dark/Light, limpar a busca ou escolher outra cor na grade."}
+              ? "Em breve novas fotografias estarão disponíveis por aqui."
+              : "Experimente alternar entre fotos escuras e claras ou limpar os filtros."}
           </p>
         </div>
       ) : (
@@ -272,13 +254,6 @@ export function GalleryClient({ initialPhotos }: GalleryClientProps) {
             >
               <div className="relative aspect-[4/5] overflow-hidden rounded border border-[var(--color-border-subtle)] transition group-hover:border-[var(--color-accent-primary)]">
                 <PhotoImage photo={photo} />
-                <div className="absolute bottom-3 left-3 flex items-center gap-1.5 rounded-full bg-black/75 px-2.5 py-1 font-mono text-[11px] text-white backdrop-blur-sm">
-                  <span
-                    className="h-2 w-2 rounded-full"
-                    style={{ backgroundColor: photo.dominantHex }}
-                  />
-                  <span>L {photo.luminance.toFixed(2)}</span>
-                </div>
               </div>
               <div className="mt-2.5 flex items-center justify-between gap-2">
                 <span className="truncate text-sm text-[var(--color-text-primary)]">
