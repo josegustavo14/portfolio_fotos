@@ -29,6 +29,8 @@ export const photos = pgTable(
     width: integer("width"),
     height: integer("height"),
     fileSizeBytes: integer("file_size_bytes"),
+    contentHash: text("content_hash").unique(),
+    perceptualHash: text("perceptual_hash"),
     thumbhash: text("thumbhash"),
 
     // Camera metadata (GPS intentionally stripped from public download file)
@@ -57,6 +59,7 @@ export const photos = pgTable(
       avif1280?: string;
       avif2400?: string;
       webp640?: string;
+      webp960?: string;
       webp1280?: string;
       webp2400?: string;
     }>(),
@@ -88,6 +91,7 @@ export const albums = pgTable("albums", {
   coverPhotoId: uuid("cover_photo_id").references(() => photos.id, {
     onDelete: "set null",
   }),
+  slideshowIntervalSec: integer("slideshow_interval_sec").notNull().default(5),
   sortOrder: integer("sort_order").notNull().default(0),
   createdAt: timestamp("created_at", { withTimezone: true })
     .notNull()
