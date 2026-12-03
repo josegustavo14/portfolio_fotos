@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { asc, desc, sql } from "drizzle-orm";
+import { asc, desc } from "drizzle-orm";
 import { z } from "zod";
 import { albums, albumPhotos, db } from "@portfolio/db";
 import { isAdminRequest } from "@/lib/auth";
@@ -26,7 +26,7 @@ export async function GET(req: Request) {
   }
 
   try {
-    const [albumRows, countRows] = await Promise.all([
+    const [albumRows, linkRows] = await Promise.all([
       db
         .select()
         .from(albums)
@@ -34,28 +34,34 @@ export async function GET(req: Request) {
       db
         .select({
           albumId: albumPhotos.albumId,
-          count: sql<number>`count(*)::int`,
+          photoId: albumPhotos.photoId,
         })
         .from(albumPhotos)
-        .groupBy(albumPhotos.albumId),
+        .orderBy(asc(albumPhotos.sortOrder)),
     ]);
 
-    const countMap = new Map<string, number>();
-    for (const c of countRows) {
-      countMap.set(c.albumId, c.count);
+    const photoIdsMap = new Map<string, string[]>();
+    for (const row of linkRows) {
+      const arr = photoIdsMap.get(row.albumId) ?? [];
+      arr.push(row.photoId);
+      photoIdsMap.set(row.albumId, arr);
     }
 
     return NextResponse.json({
-      albums: albumRows.map((a) => ({
-        id: a.id,
-        slug: a.slug,
-        title: a.title,
-        description: a.description,
-        coverPhotoId: a.coverPhotoId,
-        sortOrder: a.sortOrder,
-        photoCount: countMap.get(a.id) ?? 0,
-        createdAt: a.createdAt.toISOString(),
-      })),
+      albums: albumRows.map((a) => {
+        const ids = photoIdsMap.get(a.id) ?? [];
+        return {
+          id: a.id,
+          slug: a.slug,
+          title: a.title,
+          description: a.description,
+          coverPhotoId: a.coverPhotoId,
+          sortOrder: a.sortOrder,
+          photoCount: ids.length,
+          photoIds: ids,
+          createdAt: a.createdAt.toISOString(),
+        };
+      }),
     });
   } catch (err) {
     console.error("[admin/albums] GET failed:", err);

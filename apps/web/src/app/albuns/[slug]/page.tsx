@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { AlbumDownloadButton } from "@/components/AlbumDownloadButton";
 import { Header } from "@/components/Header";
 import { PhotoImage } from "@/components/PhotoImage";
 import { getAlbumBySlug } from "@/lib/photos";
@@ -50,15 +51,21 @@ export default async function AlbumDetailPage({
               )}
             </div>
 
-            <div className="flex items-center gap-1.5">
-              {album.palette.map((color, idx) => (
-                <span
-                  key={`${color}-${idx}`}
-                  title={color}
-                  className="h-5 w-8 rounded border border-[var(--color-border-subtle)]"
-                  style={{ backgroundColor: color }}
-                />
-              ))}
+            <div className="flex flex-col items-start gap-4 md:items-end">
+              <AlbumDownloadButton
+                slug={album.slug}
+                photoCount={photos.length}
+              />
+              <div className="flex items-center gap-1.5">
+                {album.palette.map((color, idx) => (
+                  <span
+                    key={`${color}-${idx}`}
+                    title={color}
+                    className="h-4 w-7 rounded border border-[var(--color-border-subtle)]"
+                    style={{ backgroundColor: color }}
+                  />
+                ))}
+              </div>
             </div>
           </div>
         </div>

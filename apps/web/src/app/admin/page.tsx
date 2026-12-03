@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import {
   Check,
   FolderPlus,
+  Images,
   LogOut,
   Pencil,
   RefreshCw,
@@ -45,6 +46,7 @@ interface AdminAlbum {
   coverPhotoId: string | null;
   sortOrder: number;
   photoCount: number;
+  photoIds: string[];
   createdAt: string;
 }
 
@@ -133,6 +135,11 @@ export default function AdminPage() {
   const [newAlbumTitle, setNewAlbumTitle] = useState("");
   const [newAlbumDesc, setNewAlbumDesc] = useState("");
   const [creatingAlbum, setCreatingAlbum] = useState(false);
+
+  // Album photo picker state
+  const [managingAlbum, setManagingAlbum] = useState<AdminAlbum | null>(null);
+  const [albumSelectedIds, setAlbumSelectedIds] = useState<string[]>([]);
+  const [savingAlbumPhotos, setSavingAlbumPhotos] = useState(false);
 
   const loadData = useCallback(async () => {
     try {
@@ -452,7 +459,48 @@ export default function AdminPage() {
     await loadData();
   };
 
-  const readyPhotos = photos.filter((p) => p.status === "READY");
+  const openAlbumPhotoPicker = (album: AdminAlbum) => {
+    setManagingAlbum(album);
+    setAlbumSelectedIds(album.photoIds ?? []);
+  };
+
+  const togglePhotoInAlbum = (photoId: string) => {
+    setAlbumSelectedIds((prev) =>
+      prev.includes(photoId)
+        ? prev.filter((id) => id !== photoId)
+        : [...prev, photoId]
+    );
+  };
+
+  const handleSaveAlbumPhotos = async () => {
+    if (!managingAlbum) return;
+    setSavingAlbumPhotos(true);
+    try {
+      // Order saved IDs by most recently uploaded first
+      const orderedIds = readyPhotos
+        .filter((p) => albumSelectedIds.includes(p.id))
+        .map((p) => p.id);
+
+      const res = await fetch(`/api/admin/albums/${managingAlbum.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ photoIds: orderedIds }),
+      });
+      if (res.ok) {
+        setManagingAlbum(null);
+        await loadData();
+      }
+    } finally {
+      setSavingAlbumPhotos(false);
+    }
+  };
+
+  const readyPhotos = [...photos]
+    .filter((p) => p.status === "READY")
+    .sort(
+      (a, b) =>
+        new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+    );
   const queuePhotos = photos.filter((p) => p.status !== "READY");
 
   return (
@@ -924,6 +972,15 @@ export default function AdminPage() {
                     </div>
 
                     <div className="flex flex-wrap items-center gap-3">
+                      <button
+                        type="button"
+                        onClick={() => openAlbumPhotoPicker(album)}
+                        className="flex cursor-pointer items-center gap-1.5 rounded-lg bg-[var(--color-accent-primary)] px-3.5 py-2 text-xs font-semibold text-black transition hover:opacity-90"
+                      >
+                        <Images className="h-3.5 w-3.5" />
+                        <span>Selecionar Fotos ({album.photoCount})</span>
+                      </button>
+
                       <select
                         value={album.coverPhotoId ?? ""}
                         onChange={(e) =>
@@ -939,6 +996,13 @@ export default function AdminPage() {
                           </option>
                         ))}
                       </select>
+
+                      <Link
+                        href={`/albuns/${album.slug}`}
+                        className="rounded-lg border border-[var(--color-border-subtle)] px-3 py-2 text-xs text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)]"
+                      >
+                        Abrir
+                      </Link>
 
                       <button
                         type="button"
@@ -1066,6 +1130,141 @@ export default function AdminPage() {
               </button>
             </div>
           </form>
+        </div>
+      )}
+
+      {/* Visual Album Photo Picker Modal (ordered newest uploaded first, multi-album supported) */}
+      {managingAlbum && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm">
+          <div className="flex max-h-[88vh] w-full max-w-4xl flex-col overflow-hidden rounded-xl border border-[var(--color-border-subtle)] bg-[var(--color-bg-surface)]">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--color-border-subtle)] px-6 py-4">
+              <div>
+                <p className="font-mono text-[11px] text-[var(--color-accent-primary)] uppercase">
+                  Selecionar fotos · mais recentes primeiro
+                </p>
+                <h2 className="font-serif text-3xl text-[var(--color-text-primary)]">
+                  {managingAlbum.title}
+                </h2>
+              </div>
+
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() =>
+                    setAlbumSelectedIds(readyPhotos.map((p) => p.id))
+                  }
+                  className="cursor-pointer rounded-md border border-[var(--color-border-subtle)] px-2.5 py-1.5 font-mono text-xs text-[var(--color-text-secondary)] hover:border-[var(--color-accent-primary)]"
+                >
+                  Todas
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setAlbumSelectedIds([])}
+                  className="cursor-pointer rounded-md border border-[var(--color-border-subtle)] px-2.5 py-1.5 font-mono text-xs text-[var(--color-text-secondary)] hover:border-[var(--color-accent-primary)]"
+                >
+                  Limpar
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setManagingAlbum(null)}
+                  className="ml-2 cursor-pointer text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)]"
+                >
+                  <X className="h-5 w-5" />
+                </button>
+              </div>
+            </div>
+
+            <div className="flex-1 overflow-y-auto p-6">
+              {readyPhotos.length === 0 ? (
+                <p className="py-12 text-center text-sm text-[var(--color-text-secondary)]">
+                  Nenhuma fotografia publicada ainda. Envie fotos na aba Upload
+                  primeiro.
+                </p>
+              ) : (
+                <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-4">
+                  {readyPhotos.map((photo) => {
+                    const selected = albumSelectedIds.includes(photo.id);
+                    const otherAlbums = photo.albums.filter(
+                      (a) => a.id !== managingAlbum.id
+                    );
+
+                    return (
+                      <button
+                        key={photo.id}
+                        type="button"
+                        onClick={() => togglePhotoInAlbum(photo.id)}
+                        className={`group relative cursor-pointer overflow-hidden rounded-lg border-2 text-left transition ${
+                          selected
+                            ? "border-[var(--color-accent-primary)] ring-2 ring-[var(--color-accent-primary)]/30"
+                            : "border-[var(--color-border-subtle)] hover:border-[var(--color-text-muted)]"
+                        }`}
+                      >
+                        <div
+                          className="relative aspect-[4/5] w-full overflow-hidden"
+                          style={{
+                            backgroundColor: photo.dominantHex ?? "#1A1A1E",
+                          }}
+                        >
+                          {photo.previewUrl && (
+                            <img
+                              src={photo.previewUrl}
+                              alt={photo.title}
+                              className="h-full w-full object-cover"
+                            />
+                          )}
+                          <div
+                            className={`absolute top-2.5 right-2.5 flex h-6 w-6 items-center justify-center rounded-full border transition ${
+                              selected
+                                ? "border-[var(--color-accent-primary)] bg-[var(--color-accent-primary)] text-black"
+                                : "border-white/50 bg-black/50 text-transparent"
+                            }`}
+                          >
+                            <Check className="h-3.5 w-3.5" />
+                          </div>
+                        </div>
+
+                        <div className="space-y-1 bg-[var(--color-bg-elevated)] p-2.5">
+                          <p className="truncate text-xs font-medium text-[var(--color-text-primary)]">
+                            {photo.title}
+                          </p>
+                          {otherAlbums.length > 0 && (
+                            <p className="truncate font-mono text-[10px] text-[var(--color-text-muted)]">
+                              Também em:{" "}
+                              {otherAlbums.map((a) => a.title).join(", ")}
+                            </p>
+                          )}
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+
+            <div className="flex items-center justify-between border-t border-[var(--color-border-subtle)] px-6 py-4">
+              <span className="font-mono text-xs text-[var(--color-text-secondary)]">
+                {albumSelectedIds.length} foto(s) selecionada(s) · uma foto pode
+                estar em vários álbuns
+              </span>
+              <div className="flex gap-3">
+                <button
+                  type="button"
+                  onClick={() => setManagingAlbum(null)}
+                  className="cursor-pointer rounded-lg border border-[var(--color-border-subtle)] px-4 py-2 text-sm text-[var(--color-text-secondary)]"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="button"
+                  disabled={savingAlbumPhotos}
+                  onClick={() => void handleSaveAlbumPhotos()}
+                  className="cursor-pointer rounded-lg bg-[var(--color-accent-primary)] px-5 py-2 text-sm font-semibold text-black disabled:opacity-60"
+                >
+                  {savingAlbumPhotos ? "Salvando..." : "Salvar Seleção"}
+                </button>
+              </div>
+            </div>
+          </div>
         </div>
       )}
     </div>

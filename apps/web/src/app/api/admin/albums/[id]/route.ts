@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { eq } from "drizzle-orm";
 import { z } from "zod";
-import { albums, db } from "@portfolio/db";
+import { albumPhotos, albums, db } from "@portfolio/db";
 import { isAdminRequest } from "@/lib/auth";
 
 const PatchAlbumSchema = z.object({
@@ -9,6 +9,7 @@ const PatchAlbumSchema = z.object({
   description: z.string().max(400).nullable().optional(),
   coverPhotoId: z.string().uuid().nullable().optional(),
   sortOrder: z.number().int().optional(),
+  photoIds: z.array(z.string().uuid()).optional(),
 });
 
 export async function PATCH(
@@ -23,6 +24,17 @@ export async function PATCH(
 
   try {
     const body = PatchAlbumSchema.parse(await req.json());
+
+    const [existing] = await db
+      .select()
+      .from(albums)
+      .where(eq(albums.id, id))
+      .limit(1);
+
+    if (!existing) {
+      return NextResponse.json({ error: "Album not found" }, { status: 404 });
+    }
+
     const updateValues: Partial<typeof albums.$inferInsert> = {};
     if (body.title !== undefined) updateValues.title = body.title.trim();
     if (body.description !== undefined)
@@ -31,14 +43,29 @@ export async function PATCH(
       updateValues.coverPhotoId = body.coverPhotoId;
     if (body.sortOrder !== undefined) updateValues.sortOrder = body.sortOrder;
 
-    const [updated] = await db
-      .update(albums)
-      .set(updateValues)
-      .where(eq(albums.id, id))
-      .returning();
+    let updated = existing;
+    if (Object.keys(updateValues).length > 0) {
+      const [row] = await db
+        .update(albums)
+        .set(updateValues)
+        .where(eq(albums.id, id))
+        .returning();
+      if (row) updated = row;
+    }
 
-    if (!updated) {
-      return NextResponse.json({ error: "Album not found" }, { status: 404 });
+    // Replace photo memberships ONLY for this album (a photo can belong to multiple albums)
+    if (body.photoIds !== undefined) {
+      const uniqueIds = [...new Set(body.photoIds)];
+      await db.delete(albumPhotos).where(eq(albumPhotos.albumId, id));
+      if (uniqueIds.length > 0) {
+        await db.insert(albumPhotos).values(
+          uniqueIds.map((photoId, idx) => ({
+            albumId: id,
+            photoId,
+            sortOrder: idx,
+          }))
+        );
+      }
     }
 
     return NextResponse.json({ ok: true, album: updated });
