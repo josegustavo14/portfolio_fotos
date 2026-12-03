@@ -18,7 +18,14 @@ export function Header() {
   return (
     <header className="sticky top-0 z-30 h-20 border-b border-[var(--color-border-subtle)] bg-[var(--color-bg-canvas)]/90 backdrop-blur-md">
       <div className="mx-auto flex h-full max-w-[1440px] items-center justify-between px-6 md:px-16">
-        <Link href="/" className="flex items-baseline gap-3">
+        <Link href="/" className="flex items-center gap-3">
+          <img
+            src="/logo-ja.svg"
+            alt="JA"
+            width={32}
+            height={32}
+            className="h-8 w-8 rounded-lg"
+          />
           <span className="font-serif text-3xl tracking-tight text-[var(--color-text-primary)]">
             José Alencar
           </span>

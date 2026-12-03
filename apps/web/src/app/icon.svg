@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" fill="none">
+  <!-- Obsidian background -->
+  <rect x="12" y="12" width="488" height="488" rx="108" fill="#0A0A0B"/>
+  <!-- Fine editorial gold frame -->
+  <rect x="40" y="40" width="432" height="432" rx="80" stroke="#C8A26A" stroke-opacity="0.48" stroke-width="7"/>
+
+  <!-- Monogram J (champagne gold) -->
+  <rect x="150" y="148" width="84" height="16" rx="3" fill="#C8A26A"/>
+  <path
+    d="M210 156 V294 C210 344 176 372 134 372 C104 372 86 355 86 334 C86 320 96 310 109 310 C121 310 129 318 131 329 C133 341 138 347 148 347 C167 347 176 331 176 296 V156 H210 Z"
+    fill="#C8A26A"
+  />
+
+  <!-- Monogram A (warm ivory, refined apex) -->
+  <polygon points="319,146 337,146 263,364 240,364" fill="#FAFAF9"/>
+  <polygon points="317,146 341,146 416,364 378,364" fill="#FAFAF9"/>
+  <rect x="268" y="290" width="106" height="18" fill="#FAFAF9"/>
+  <rect x="224" y="350" width="56" height="16" rx="3" fill="#FAFAF9"/>
+  <rect x="358" y="350" width="74" height="16" rx="3" fill="#FAFAF9"/>
+</svg>
