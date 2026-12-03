@@ -1,4 +1,5 @@
 import { asc, desc, eq, inArray } from "drizzle-orm";
+import { thumbHashToDataURL } from "thumbhash";
 import {
   albums,
   albumPhotos,
@@ -22,7 +23,9 @@ export interface PublicPhoto {
   width: number;
   height: number;
   fileSizeBytes: number | null;
+  contentHash: string | null;
   thumbhash: string | null;
+  placeholderDataUrl: string | null;
   exif: ExifData | null;
   luminance: number;
   dominantHue: number;
@@ -38,6 +41,7 @@ export interface PublicPhoto {
     avif1280: string | null;
     avif2400: string | null;
     webp640: string | null;
+    webp960: string | null;
     webp1280: string | null;
     webp2400: string | null;
   };
@@ -49,11 +53,22 @@ export interface PublicAlbum {
   slug: string;
   title: string;
   description: string | null;
+  slideshowIntervalSec: number;
   sortOrder: number;
   photoCount: number;
   year: string;
   coverPhoto: PublicPhoto | null;
   palette: string[];
+}
+
+function decodeThumbHashSsr(base64: string | null): string | null {
+  if (!base64) return null;
+  try {
+    const bytes = new Uint8Array(Buffer.from(base64, "base64"));
+    return thumbHashToDataURL(bytes);
+  } catch {
+    return null;
+  }
 }
 
 export function mapPhotoRowToPublic(
@@ -68,7 +83,9 @@ export function mapPhotoRowToPublic(
     width: row.width ?? 1600,
     height: row.height ?? 1200,
     fileSizeBytes: row.fileSizeBytes ?? null,
+    contentHash: row.contentHash ?? null,
     thumbhash: row.thumbhash ?? null,
+    placeholderDataUrl: decodeThumbHashSsr(row.thumbhash ?? null),
     exif: row.exif ?? null,
     luminance: row.luminance ?? 0.5,
     dominantHue: row.dominantHue ?? 0,
@@ -84,6 +101,7 @@ export function mapPhotoRowToPublic(
       avif1280: v?.avif1280 ? getPublicAssetUrl(v.avif1280) : null,
       avif2400: v?.avif2400 ? getPublicAssetUrl(v.avif2400) : null,
       webp640: v?.webp640 ? getPublicAssetUrl(v.webp640) : null,
+      webp960: v?.webp960 ? getPublicAssetUrl(v.webp960) : null,
       webp1280: v?.webp1280 ? getPublicAssetUrl(v.webp1280) : null,
       webp2400: v?.webp2400 ? getPublicAssetUrl(v.webp2400) : null,
     },
@@ -248,6 +266,7 @@ export async function getAlbumsWithStats(): Promise<PublicAlbum[]> {
         slug: alb.slug,
         title: alb.title,
         description: alb.description,
+        slideshowIntervalSec: alb.slideshowIntervalSec,
         sortOrder: alb.sortOrder,
         photoCount: albPhotos.length,
         year: String(latestDate.getFullYear()),
@@ -307,6 +326,7 @@ export async function getAlbumBySlug(slug: string): Promise<{
         slug: alb.slug,
         title: alb.title,
         description: alb.description,
+        slideshowIntervalSec: alb.slideshowIntervalSec,
         sortOrder: alb.sortOrder,
         photoCount: mappedPhotos.length,
         year: String(alb.createdAt.getFullYear()),

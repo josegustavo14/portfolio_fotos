@@ -7,12 +7,29 @@ import type { PublicPhoto } from "@/lib/photos";
 interface PhotoImageProps {
   photo: Pick<
     PublicPhoto,
-    "title" | "width" | "height" | "thumbhash" | "dominantHex" | "urls"
+    | "title"
+    | "width"
+    | "height"
+    | "thumbhash"
+    | "placeholderDataUrl"
+    | "dominantHex"
+    | "urls"
   >;
   sizes?: string;
   priority?: boolean;
   className?: string;
   objectFit?: "cover" | "contain";
+  prefetchHighRes?: boolean;
+}
+
+const prefetchedUrls = new Set<string>();
+
+function prefetchUrlOnce(url: string | null) {
+  if (!url || prefetchedUrls.has(url) || typeof window === "undefined") return;
+  prefetchedUrls.add(url);
+  const img = new window.Image();
+  img.decoding = "async";
+  img.src = url;
 }
 
 function decodeThumbHashToDataUrl(base64: string | null): string | null {
@@ -35,12 +52,13 @@ export function PhotoImage({
   priority = false,
   className = "",
   objectFit = "cover",
+  prefetchHighRes = true,
 }: PhotoImageProps) {
   const [loaded, setLoaded] = useState(false);
 
   const placeholderUrl = useMemo(
-    () => decodeThumbHashToDataUrl(photo.thumbhash),
-    [photo.thumbhash]
+    () => photo.placeholderDataUrl ?? decodeThumbHashToDataUrl(photo.thumbhash),
+    [photo.placeholderDataUrl, photo.thumbhash]
   );
 
   const avifSrcSet = [
@@ -53,21 +71,32 @@ export function PhotoImage({
 
   const webpSrcSet = [
     photo.urls.webp640 ? `${photo.urls.webp640} 640w` : null,
+    photo.urls.webp960 ? `${photo.urls.webp960} 960w` : null,
     photo.urls.webp1280 ? `${photo.urls.webp1280} 1280w` : null,
     photo.urls.webp2400 ? `${photo.urls.webp2400} 2400w` : null,
   ]
     .filter(Boolean)
     .join(", ");
 
+  const highResUrl = photo.urls.avif2400 ?? photo.urls.webp2400;
   const fallbackSrc =
     photo.urls.webp1280 ??
+    photo.urls.webp960 ??
     photo.urls.webp2400 ??
     photo.urls.webp640 ??
     photo.urls.avif1280 ??
     photo.urls.avif2400;
 
+  const triggerPrefetch = () => {
+    if (prefetchHighRes) {
+      prefetchUrlOnce(highResUrl);
+    }
+  };
+
   return (
     <div
+      onMouseEnter={triggerPrefetch}
+      onTouchStart={triggerPrefetch}
       className={`relative h-full w-full overflow-hidden ${className}`}
       style={{
         backgroundColor: photo.dominantHex,
@@ -91,6 +120,7 @@ export function PhotoImage({
             width={photo.width}
             height={photo.height}
             loading={priority ? "eager" : "lazy"}
+            fetchPriority={priority ? "high" : "auto"}
             decoding="async"
             onLoad={() => setLoaded(true)}
             className={`h-full w-full transition-opacity duration-500 ${

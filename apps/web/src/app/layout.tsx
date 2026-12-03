@@ -5,6 +5,7 @@ import {
   JetBrains_Mono,
 } from "next/font/google";
 import "./globals.css";
+import { ServiceWorkerRegister } from "@/components/ServiceWorkerRegister";
 import { ThemeProvider } from "@/components/ThemeProvider";
 
 export const viewport: Viewport = {
@@ -53,7 +54,16 @@ export default function RootLayout({
       data-theme="dark"
       className={`${instrumentSerif.variable} ${plusJakarta.variable} ${jetbrainsMono.variable}`}
     >
+      <head>
+        <link rel="dns-prefetch" href="https://media.oortcloud.com.br" />
+        <link
+          rel="preconnect"
+          href="https://media.oortcloud.com.br"
+          crossOrigin=""
+        />
+      </head>
       <body className="min-h-screen antialiased selection:bg-[var(--color-accent-primary)] selection:text-black">
+        <ServiceWorkerRegister />
         <ThemeProvider>{children}</ThemeProvider>
       </body>
     </html>
