@@ -72,8 +72,8 @@ export function AlbumDownloadButton({
   };
 
   return (
-    <div className="flex flex-col items-start gap-2 md:items-end">
-      <div className="flex flex-wrap items-center gap-2">
+    <div className="flex w-full flex-col items-stretch gap-2 md:w-auto md:items-end">
+      <div className="flex w-full flex-col gap-2 sm:flex-row sm:items-center md:w-auto">
         <select
           value={variant}
           disabled={Boolean(status)}
@@ -90,7 +90,7 @@ export function AlbumDownloadButton({
           type="button"
           disabled={Boolean(status)}
           onClick={() => void handleDownload()}
-          className="flex cursor-pointer items-center gap-2 rounded-lg bg-[var(--color-accent-primary)] px-4 py-2.5 text-sm font-semibold text-black transition hover:opacity-90 disabled:cursor-wait disabled:opacity-70"
+          className="flex cursor-pointer items-center justify-center gap-2 rounded-lg bg-[var(--color-accent-primary)] px-4 py-2.5 text-sm font-semibold text-black transition active:scale-95 hover:opacity-90 disabled:cursor-wait disabled:opacity-70"
         >
           {status ? (
             <>

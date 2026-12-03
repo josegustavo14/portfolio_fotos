@@ -2,6 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { AlbumDownloadButton } from "@/components/AlbumDownloadButton";
 import { Header } from "@/components/Header";
+import { PhotoFeedItem } from "@/components/PhotoFeedItem";
 import { PhotoImage } from "@/components/PhotoImage";
 import { getAlbumBySlug } from "@/lib/photos";
 
@@ -25,8 +26,8 @@ export default async function AlbumDetailPage({
     <div className="min-h-screen bg-[var(--color-bg-canvas)]">
       <Header />
 
-      <main className="mx-auto max-w-[1440px] space-y-10 px-6 py-12 md:px-16">
-        <div className="space-y-4">
+      <main className="mx-auto max-w-[1440px] space-y-8 px-4 pt-8 pb-28 sm:px-6 md:space-y-10 md:px-16 md:py-12">
+        <div className="animate-mobile-enter space-y-4">
           <Link
             href="/albuns"
             className="inline-block text-sm text-[var(--color-text-secondary)] transition hover:text-[var(--color-text-primary)]"
@@ -34,24 +35,24 @@ export default async function AlbumDetailPage({
             ← Voltar para Álbuns
           </Link>
 
-          <div className="flex flex-col justify-between gap-4 md:flex-row md:items-end">
+          <div className="flex flex-col justify-between gap-5 md:flex-row md:items-end">
             <div className="space-y-2">
               <p className="font-mono text-xs text-[var(--color-accent-primary)] uppercase">
                 Série · {album.photoCount}{" "}
                 {album.photoCount === 1 ? "fotografia" : "fotografias"} ·{" "}
                 {album.year}
               </p>
-              <h1 className="font-serif text-5xl text-[var(--color-text-primary)]">
+              <h1 className="font-serif text-4xl text-[var(--color-text-primary)] md:text-5xl">
                 {album.title}
               </h1>
               {album.description && (
-                <p className="max-w-2xl text-[15px] text-[var(--color-text-secondary)]">
+                <p className="max-w-2xl text-sm text-[var(--color-text-secondary)] md:text-[15px]">
                   {album.description}
                 </p>
               )}
             </div>
 
-            <div className="flex flex-col items-start gap-4 md:items-end">
+            <div className="flex w-full flex-col items-stretch gap-3 md:w-auto md:items-end md:gap-4">
               <AlbumDownloadButton
                 slug={album.slug}
                 photoCount={photos.length}
@@ -73,11 +74,11 @@ export default async function AlbumDetailPage({
         {photos.length === 0 ? (
           <div className="rounded-xl border border-dashed border-[var(--color-border-subtle)] bg-[var(--color-bg-surface)] px-8 py-16 text-center">
             <p className="text-sm text-[var(--color-text-secondary)]">
-              Este álbum ainda não possui fotografias prontas vinculadas.
+              Este álbum ainda não possui fotografias vinculadas.
             </p>
           </div>
         ) : (
-          <section className="columns-1 gap-6 space-y-7 sm:columns-2 lg:columns-3">
+          <section className="columns-1 gap-6 space-y-10 sm:columns-2 md:space-y-7 lg:columns-3">
             {photos.map((photo, idx) => {
               const aspectRatio =
                 photo.width > 0 && photo.height > 0
@@ -85,33 +86,34 @@ export default async function AlbumDetailPage({
                   : "4 / 5";
 
               return (
-                <Link
-                  key={photo.id}
-                  href={`/foto/${photo.slug}`}
-                  className="group block break-inside-avoid"
-                >
-                  <div
-                    className="relative overflow-hidden rounded border border-[var(--color-border-subtle)] transition group-hover:border-[var(--color-accent-primary)]"
-                    style={{ aspectRatio }}
+                <PhotoFeedItem key={photo.id} className="break-inside-avoid">
+                  <Link
+                    href={`/foto/${photo.slug}`}
+                    className="group block active:opacity-90"
                   >
-                    <PhotoImage photo={photo} priority={idx < 3} />
-                  </div>
-                  <div className="mt-2.5 flex items-center justify-between gap-2">
-                    <span className="truncate text-sm text-[var(--color-text-primary)]">
-                      {photo.title}
-                    </span>
-                    <span className="shrink-0 font-mono text-xs text-[var(--color-text-muted)]">
-                      {[
-                        photo.exif?.focalLengthMm
-                          ? `${photo.exif.focalLengthMm}mm`
-                          : null,
-                        photo.exif?.aperture ?? null,
-                      ]
-                        .filter(Boolean)
-                        .join(" · ") || "—"}
-                    </span>
-                  </div>
-                </Link>
+                    <div
+                      className="relative overflow-hidden rounded-lg border border-[var(--color-border-subtle)] transition group-hover:border-[var(--color-accent-primary)] md:rounded"
+                      style={{ aspectRatio }}
+                    >
+                      <PhotoImage photo={photo} priority={idx < 2} />
+                    </div>
+                    <div className="mt-2.5 flex items-center justify-between gap-2 px-0.5">
+                      <span className="truncate text-sm text-[var(--color-text-primary)]">
+                        {photo.title}
+                      </span>
+                      <span className="shrink-0 font-mono text-xs text-[var(--color-text-muted)]">
+                        {[
+                          photo.exif?.focalLengthMm
+                            ? `${photo.exif.focalLengthMm}mm`
+                            : null,
+                          photo.exif?.aperture ?? null,
+                        ]
+                          .filter(Boolean)
+                          .join(" · ") || "—"}
+                      </span>
+                    </div>
+                  </Link>
+                </PhotoFeedItem>
               );
             })}
           </section>

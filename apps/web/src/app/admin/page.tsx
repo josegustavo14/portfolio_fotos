@@ -604,26 +604,36 @@ export default function AdminPage() {
           </div>
         </div>
 
-        {/* Mobile Tab Switcher */}
-        <div className="flex gap-2 md:hidden">
-          {(["upload", "photos", "albums"] as const).map((t) => (
-            <button
-              key={t}
-              type="button"
-              onClick={() => setTab(t)}
-              className={`rounded-lg border px-3 py-1.5 text-xs ${
-                tab === t
-                  ? "border-[var(--color-accent-primary)] bg-[var(--color-bg-elevated)] text-[var(--color-text-primary)]"
-                  : "border-[var(--color-border-subtle)] text-[var(--color-text-secondary)]"
-              }`}
-            >
-              {t === "upload"
-                ? "Upload"
-                : t === "photos"
-                  ? `Fotos (${counts.total})`
-                  : `Álbuns (${albums.length})`}
-            </button>
-          ))}
+        {/* Mobile Tab Switcher + Logout */}
+        <div className="flex items-center justify-between gap-2 md:hidden">
+          <div className="flex flex-1 gap-1.5">
+            {(["upload", "photos", "albums"] as const).map((t) => (
+              <button
+                key={t}
+                type="button"
+                onClick={() => setTab(t)}
+                className={`flex-1 rounded-lg border px-2.5 py-2 text-xs font-medium transition active:scale-95 ${
+                  tab === t
+                    ? "border-[var(--color-accent-primary)] bg-[var(--color-bg-elevated)] text-[var(--color-text-primary)]"
+                    : "border-[var(--color-border-subtle)] text-[var(--color-text-secondary)]"
+                }`}
+              >
+                {t === "upload"
+                  ? "Upload"
+                  : t === "photos"
+                    ? `Fotos (${counts.total})`
+                    : `Álbuns (${albums.length})`}
+              </button>
+            ))}
+          </div>
+          <button
+            type="button"
+            onClick={handleLogout}
+            aria-label="Sair do Studio"
+            className="rounded-lg border border-[var(--color-border-subtle)] p-2 text-[var(--color-text-secondary)]"
+          >
+            <LogOut className="h-4 w-4" />
+          </button>
         </div>
 
         {tab === "upload" && (

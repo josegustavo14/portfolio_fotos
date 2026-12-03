@@ -47,9 +47,9 @@ export default async function PhotoDetailPage({
     <div className="min-h-screen bg-[var(--color-bg-canvas)]">
       <Header />
 
-      <main className="mx-auto max-w-[1440px] px-6 py-10 md:px-16">
-        <div className="grid grid-cols-1 gap-10 lg:grid-cols-[1fr_432px]">
-          <div className="space-y-4">
+      <main className="mx-auto max-w-[1440px] px-4 pt-6 pb-28 sm:px-6 md:px-16 md:py-10">
+        <div className="animate-mobile-enter grid grid-cols-1 gap-6 lg:grid-cols-[1fr_432px] lg:gap-10">
+          <div className="space-y-3 md:space-y-4">
             <Link
               href="/galeria"
               className="inline-block text-sm text-[var(--color-text-secondary)] transition hover:text-[var(--color-text-primary)]"
@@ -65,7 +65,7 @@ export default async function PhotoDetailPage({
                     photo.width > 0 && photo.height > 0
                       ? `${photo.width} / ${photo.height}`
                       : "3 / 2",
-                  maxHeight: "78vh",
+                  maxHeight: "74vh",
                 }}
               >
                 <PhotoImage
@@ -76,14 +76,14 @@ export default async function PhotoDetailPage({
                 />
               </div>
 
-              <div className="absolute bottom-4 left-4 rounded-full border border-[var(--color-border-subtle)] bg-black/75 px-4 py-2 font-mono text-xs text-zinc-300 backdrop-blur-sm">
+              <div className="absolute bottom-3 left-3 rounded-full border border-[var(--color-border-subtle)] bg-black/75 px-3 py-1.5 font-mono text-[11px] text-zinc-300 backdrop-blur-sm md:bottom-4 md:left-4 md:px-4 md:py-2 md:text-xs">
                 {photo.width} × {photo.height} px ·{" "}
                 {photo.exif?.colorSpace ?? "sRGB"}
               </div>
             </div>
           </div>
 
-          <aside className="space-y-6 self-start rounded-xl border border-[var(--color-border-subtle)] bg-[var(--color-bg-surface)] p-6">
+          <aside className="space-y-6 self-start rounded-xl border border-[var(--color-border-subtle)] bg-[var(--color-bg-surface)] p-5 md:p-6">
             <div className="space-y-2.5">
               <p className="font-sans text-[11px] font-semibold tracking-[0.1em] text-[var(--color-accent-primary)] uppercase">
                 {primaryAlbum ? (
