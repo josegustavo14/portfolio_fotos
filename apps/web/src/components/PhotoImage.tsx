@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { thumbHashToDataURL } from "thumbhash";
 import type { PublicPhoto } from "@/lib/photos";
 
@@ -54,6 +54,7 @@ export function PhotoImage({
   objectFit = "cover",
   prefetchHighRes = true,
 }: PhotoImageProps) {
+  const imgRef = useRef<HTMLImageElement>(null);
   const [loaded, setLoaded] = useState(false);
 
   const placeholderUrl = useMemo(
@@ -87,6 +88,14 @@ export function PhotoImage({
     photo.urls.avif1280 ??
     photo.urls.avif2400;
 
+  // Handle cached / SSR images that already finished loading before React hydration
+  useEffect(() => {
+    const img = imgRef.current;
+    if (img && img.complete && img.naturalWidth > 0) {
+      setLoaded(true);
+    }
+  }, [fallbackSrc, avifSrcSet, webpSrcSet]);
+
   const triggerPrefetch = () => {
     if (prefetchHighRes) {
       prefetchUrlOnce(highResUrl);
@@ -115,6 +124,7 @@ export function PhotoImage({
             <source type="image/webp" srcSet={webpSrcSet} sizes={sizes} />
           )}
           <img
+            ref={imgRef}
             src={fallbackSrc}
             alt={photo.title}
             width={photo.width}
@@ -123,7 +133,8 @@ export function PhotoImage({
             fetchPriority={priority ? "high" : "auto"}
             decoding="async"
             onLoad={() => setLoaded(true)}
-            className={`h-full w-full transition-opacity duration-500 ${
+            onError={() => setLoaded(true)}
+            className={`h-full w-full transition-opacity duration-300 ${
               objectFit === "contain" ? "object-contain" : "object-cover"
             } ${loaded ? "opacity-100" : "opacity-0"}`}
           />

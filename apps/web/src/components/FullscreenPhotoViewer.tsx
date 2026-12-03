@@ -26,6 +26,7 @@ export function FullscreenPhotoViewer({
   onClose,
 }: FullscreenPhotoViewerProps) {
   const containerRef = useRef<HTMLDivElement>(null);
+  const imgRef = useRef<HTMLImageElement>(null);
   const hideTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [hudVisible, setHudVisible] = useState(true);
   const [isNativeFullscreen, setIsNativeFullscreen] = useState(false);
@@ -39,6 +40,13 @@ export function FullscreenPhotoViewer({
     photo.urls.webp1280 ??
     photo.urls.webp960 ??
     photo.urls.webp640;
+
+  useEffect(() => {
+    const img = imgRef.current;
+    if (img && img.complete && img.naturalWidth > 0) {
+      setLoaded(true);
+    }
+  }, [highResSrc]);
 
   const showHudTemporarily = useCallback(() => {
     setHudVisible(true);
@@ -142,6 +150,7 @@ export function FullscreenPhotoViewer({
       {/* High-resolution full-bleed photograph */}
       {highResSrc && (
         <img
+          ref={imgRef}
           src={highResSrc}
           alt={photo.title}
           width={photo.width}
@@ -149,7 +158,8 @@ export function FullscreenPhotoViewer({
           fetchPriority="high"
           decoding="async"
           onLoad={() => setLoaded(true)}
-          className={`max-h-dvh max-w-screen object-contain transition-opacity duration-500 ${
+          onError={() => setLoaded(true)}
+          className={`max-h-dvh max-w-screen object-contain transition-opacity duration-300 ${
             loaded ? "opacity-100" : "opacity-0"
           }`}
         />
