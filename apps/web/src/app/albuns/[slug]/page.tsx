@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { AlbumDownloadButton } from "@/components/AlbumDownloadButton";
+import { AlbumFullscreenActions } from "@/components/AlbumFullscreenActions";
 import { Header } from "@/components/Header";
 import { PhotoFeedItem } from "@/components/PhotoFeedItem";
 import { PhotoImage } from "@/components/PhotoImage";
@@ -52,7 +53,12 @@ export default async function AlbumDetailPage({
               )}
             </div>
 
-            <div className="flex w-full flex-col items-stretch gap-3 md:w-auto md:items-end md:gap-4">
+            <div className="flex w-full flex-col items-stretch gap-3 md:w-auto md:items-end md:gap-3">
+              <AlbumFullscreenActions
+                slug={album.slug}
+                intervalSec={album.slideshowIntervalSec}
+                photoCount={photos.length}
+              />
               <AlbumDownloadButton
                 slug={album.slug}
                 photoCount={photos.length}

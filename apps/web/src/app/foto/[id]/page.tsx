@@ -2,7 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Download } from "lucide-react";
 import { Header } from "@/components/Header";
-import { PhotoImage } from "@/components/PhotoImage";
+import { PhotoStageClient } from "@/components/PhotoStageClient";
 import { RgbHistogram } from "@/components/RgbHistogram";
 import {
   formatBytes,
@@ -57,30 +57,7 @@ export default async function PhotoDetailPage({
               ← Voltar para Galeria
             </Link>
 
-            <div className="relative overflow-hidden rounded-lg border border-[var(--color-border-subtle)] bg-[var(--color-bg-surface)]">
-              <div
-                className="w-full"
-                style={{
-                  aspectRatio:
-                    photo.width > 0 && photo.height > 0
-                      ? `${photo.width} / ${photo.height}`
-                      : "3 / 2",
-                  maxHeight: "74vh",
-                }}
-              >
-                <PhotoImage
-                  photo={photo}
-                  sizes="(max-width: 1024px) 100vw, 65vw"
-                  priority
-                  objectFit="contain"
-                />
-              </div>
-
-              <div className="absolute bottom-3 left-3 rounded-full border border-[var(--color-border-subtle)] bg-black/75 px-3 py-1.5 font-mono text-[11px] text-zinc-300 backdrop-blur-sm md:bottom-4 md:left-4 md:px-4 md:py-2 md:text-xs">
-                {photo.width} × {photo.height} px ·{" "}
-                {photo.exif?.colorSpace ?? "sRGB"}
-              </div>
-            </div>
+            <PhotoStageClient photo={photo} />
           </div>
 
           <aside className="space-y-6 self-start rounded-xl border border-[var(--color-border-subtle)] bg-[var(--color-bg-surface)] p-5 md:p-6">
