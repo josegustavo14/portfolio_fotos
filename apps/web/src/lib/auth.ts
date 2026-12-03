@@ -4,13 +4,8 @@ const SESSION_TTL_SECONDS = 60 * 60 * 24 * 7; // 7 days
 function getSessionSecret(): string {
   return (
     process.env.ADMIN_SESSION_SECRET ||
-    process.env.ADMIN_PASSWORD ||
     "dev-insecure-session-secret-change-me"
   );
-}
-
-function getAdminPassword(): string {
-  return process.env.ADMIN_PASSWORD || "change-me-in-production";
 }
 
 function toHex(bytes: ArrayBuffer): string {
@@ -19,13 +14,19 @@ function toHex(bytes: ArrayBuffer): string {
     .join("");
 }
 
-function constantTimeEqual(a: string, b: string): boolean {
+export function constantTimeEqual(a: string, b: string): boolean {
   if (a.length !== b.length) return false;
   let diff = 0;
   for (let i = 0; i < a.length; i++) {
     diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
   }
   return diff === 0;
+}
+
+export async function sha256Hex(message: string): Promise<string> {
+  const enc = new TextEncoder();
+  const digest = await crypto.subtle.digest("SHA-256", enc.encode(message));
+  return toHex(digest);
 }
 
 async function hmacHex(message: string, secret: string): Promise<string> {
@@ -64,11 +65,6 @@ export async function verifyAdminSessionToken(
 
   const expectedSig = await hmacHex(`${role}.${expStr}`, getSessionSecret());
   return constantTimeEqual(providedSig, expectedSig);
-}
-
-export function verifyAdminPassword(candidate: string): boolean {
-  const expected = getAdminPassword();
-  return constantTimeEqual(candidate, expected);
 }
 
 export function parseCookieValue(

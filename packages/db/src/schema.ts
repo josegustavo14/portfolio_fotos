@@ -106,6 +106,14 @@ export const albumPhotos = pgTable(
   (table) => [primaryKey({ columns: [table.albumId, table.photoId] })]
 );
 
+export const adminConfig = pgTable("admin_config", {
+  key: text("key").primaryKey(),
+  value: text("value").notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true })
+    .notNull()
+    .defaultNow(),
+});
+
 export type PhotoRow = typeof photos.$inferSelect;
 export type NewPhotoRow = typeof photos.$inferInsert;
 export type AlbumRow = typeof albums.$inferSelect;

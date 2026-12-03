@@ -59,7 +59,7 @@ jobs:
             echo "DATABASE_URL secret not configured yet — skipping db:push."
             exit 0
           fi
-          npm run db:push
+          npm run db:push -- --force
 
   deploy-web:
     name: Deploy Web + API Routes (Vercel Production)
