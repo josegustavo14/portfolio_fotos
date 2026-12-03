@@ -717,8 +717,18 @@ async function extractExif(buffer, fixInvalidDates) {
   }
 }
 
-async function processPhotoBuffer(rawBuffer, contentHash, fixInvalidDates) {
-  const base = sharp(rawBuffer).rotate();
+async function computeBufferDHash(rawBuffer) {
+  const dHashRaw = await sharp(rawBuffer, { failOn: "none" })
+    .rotate()
+    .greyscale()
+    .resize(9, 8, { fit: "fill" })
+    .raw()
+    .toBuffer();
+  return computeDHashFromGray9x8(dHashRaw);
+}
+
+async function processPhotoBuffer(rawBuffer, contentHash, precomputedDHash, fixInvalidDates) {
+  const base = sharp(rawBuffer, { failOn: "none" }).rotate();
   const meta = await base.metadata();
   const width = meta.width ?? 0;
   const height = meta.height ?? 0;
@@ -727,7 +737,7 @@ async function processPhotoBuffer(rawBuffer, contentHash, fixInvalidDates) {
     exif,
     thumbRaw,
     analysisRaw,
-    dHashRaw,
+    perceptualHash,
     original,
     download4k,
     downloadWeb,
@@ -739,17 +749,16 @@ async function processPhotoBuffer(rawBuffer, contentHash, fixInvalidDates) {
     extractExif(rawBuffer, fixInvalidDates),
     base.clone().resize(100, 100, { fit: "inside" }).ensureAlpha().raw().toBuffer({ resolveWithObject: true }),
     base.clone().resize(256, 256, { fit: "inside" }).removeAlpha().raw().toBuffer({ resolveWithObject: true }),
-    base.clone().greyscale().resize(9, 8, { fit: "fill" }).raw().toBuffer(),
-    base.clone().keepIccProfile().jpeg({ quality: 96, mozjpeg: true }).toBuffer(),
-    base.clone().keepIccProfile().resize(3840, 3840, { fit: "inside", withoutEnlargement: true }).jpeg({ quality: 92, mozjpeg: true }).toBuffer(),
-    base.clone().keepIccProfile().resize(1920, 1920, { fit: "inside", withoutEnlargement: true }).jpeg({ quality: 88, mozjpeg: true }).toBuffer(),
+    precomputedDHash ? Promise.resolve(precomputedDHash) : computeBufferDHash(rawBuffer),
+    base.clone().keepIccProfile().jpeg({ quality: 98, chromaSubsampling: "4:4:4", mozjpeg: true }).toBuffer(),
+    base.clone().keepIccProfile().resize(3840, 3840, { fit: "inside", withoutEnlargement: true }).jpeg({ quality: 94, mozjpeg: true }).toBuffer(),
+    base.clone().keepIccProfile().resize(1920, 1920, { fit: "inside", withoutEnlargement: true }).jpeg({ quality: 90, mozjpeg: true }).toBuffer(),
     base.clone().resize(2400, 2400, { fit: "inside", withoutEnlargement: true }).webp({ quality: 86 }).toBuffer(),
     base.clone().resize(1280, 1280, { fit: "inside", withoutEnlargement: true }).webp({ quality: 83 }).toBuffer(),
     base.clone().resize(960, 960, { fit: "inside", withoutEnlargement: true }).webp({ quality: 81 }).toBuffer(),
     base.clone().resize(640, 640, { fit: "inside", withoutEnlargement: true }).webp({ quality: 78 }).toBuffer(),
   ]);
 
-  const perceptualHash = computeDHashFromGray9x8(dHashRaw);
   const hashBytes = rgbaToThumbHash(thumbRaw.info.width, thumbRaw.info.height, thumbRaw.data);
   const thumbhash = Buffer.from(hashBytes).toString("base64");
 
@@ -918,16 +927,17 @@ async function main() {
   }
 
   await reportStatus({
-    message: "Calculando SHA-256 e verificando duplicatas no acervo...",
+    message: "Calculando SHA-256 + dHash e verificando duplicatas no acervo...",
   });
 
-  // 1. Compute SHA-256 of raw camera files
+  // 1. Compute SHA-256 + perceptual dHash of raw camera files
   const entries = [];
   for (const item of manifest) {
     try {
       const buf = await fs.readFile(item.localPath);
       const sha256 = crypto.createHash("sha256").update(buf).digest("hex");
-      entries.push({ ...item, buf, sha256 });
+      const dhash = await computeBufferDHash(buf);
+      entries.push({ ...item, buf, sha256, dhash });
     } catch (err) {
       result.failed++;
       result.errors.push(item.filename + ": " + (err instanceof Error ? err.message : String(err)));
@@ -939,8 +949,8 @@ async function main() {
     return;
   }
 
-  // 2. Batch check exact SHA-256 duplicates against portfolio API (chunks of 100)
-  const exactReadyDuplicates = new Map();
+  // 2. Batch check exact SHA-256 AND perceptual dHash duplicates against portfolio API (chunks of 100)
+  const confirmedDuplicates = new Map();
   for (let i = 0; i < entries.length; i += 100) {
     const chunk = entries.slice(i, i + 100);
     const checkRes = await fetch(apiUrl + "/api/admin/uploads/check", {
@@ -951,6 +961,7 @@ async function main() {
           localId: e.id,
           filename: e.filename,
           contentHash: e.sha256,
+          perceptualHash: e.dhash,
         })),
       }),
     });
@@ -963,23 +974,45 @@ async function main() {
     const checkData = await checkRes.json();
     for (const r of checkData.results ?? []) {
       const st = r.match?.status;
-      if (r.status === "exact_duplicate" && (st === "READY" || st === "ARCHIVED")) {
-        exactReadyDuplicates.set(r.localId, r.match);
+      const isPersisted = st === "READY" || st === "ARCHIVED";
+      if (r.status === "exact_duplicate" && isPersisted) {
+        confirmedDuplicates.set(r.localId, {
+          kind: "exact",
+          title: r.match.title,
+          distance: 0,
+        });
+      } else if (
+        r.status === "visual_duplicate" &&
+        isPersisted &&
+        typeof r.match?.distance === "number" &&
+        r.match.distance <= 2
+      ) {
+        confirmedDuplicates.set(r.localId, {
+          kind: "visual",
+          title: r.match.title,
+          distance: r.match.distance,
+        });
       }
     }
   }
 
   const confirmedBatchHashes = new Set();
+  const confirmedBatchDHashes = new Set();
 
   // 3. Process and upload each unique image
   for (let idx = 0; idx < entries.length; idx++) {
     const entry = entries[idx];
-    const existing = exactReadyDuplicates.get(entry.id);
+    const existing = confirmedDuplicates.get(entry.id);
     if (existing) {
-      log("[duplicata] " + entry.filename + ' já existe no acervo como "' + existing.title + '" (segura para remover da câmera)');
+      const reason =
+        existing.kind === "exact"
+          ? 'SHA-256 igual a "' + existing.title + '"'
+          : 'imagem idêntica a "' + existing.title + '" (dHash dist=' + existing.distance + ")";
+      log("[duplicata] " + entry.filename + " -> " + reason + " (segura para remover da câmera)");
       result.duplicates++;
       result.safeToDeleteIds.push(entry.id);
       confirmedBatchHashes.add(entry.sha256);
+      confirmedBatchDHashes.add(entry.dhash);
       await reportStatus({
         currentFile: entry.filename,
         message: "Duplicata ignorada (" + (idx + 1) + "/" + entries.length + "): " + entry.filename,
@@ -987,7 +1020,7 @@ async function main() {
       continue;
     }
 
-    if (confirmedBatchHashes.has(entry.sha256)) {
+    if (confirmedBatchHashes.has(entry.sha256) || confirmedBatchDHashes.has(entry.dhash)) {
       log("[duplicata] " + entry.filename + " duplicada neste mesmo lote (segura para remover)");
       result.duplicates++;
       result.safeToDeleteIds.push(entry.id);
@@ -995,7 +1028,7 @@ async function main() {
     }
 
     if (DRY_RUN) {
-      log("[simulação] " + entry.filename + " -> nova foto (SHA " + entry.sha256.slice(0, 12) + "...)");
+      log("[simulação] " + entry.filename + " -> nova foto (SHA " + entry.sha256.slice(0, 12) + ", dHash " + entry.dhash + ")");
       result.wouldUpload++;
       continue;
     }
@@ -1009,6 +1042,7 @@ async function main() {
       const processed = await processPhotoBuffer(
         entry.buf,
         entry.sha256,
+        entry.dhash,
         config.fixInvalidDates !== false
       );
 
@@ -1032,6 +1066,7 @@ async function main() {
           result.duplicates++;
           result.safeToDeleteIds.push(entry.id);
           confirmedBatchHashes.add(entry.sha256);
+          confirmedBatchDHashes.add(entry.dhash);
           continue;
         }
         throw new Error(dupBody?.error || "Conflito ao preparar upload");
@@ -1090,6 +1125,7 @@ async function main() {
       result.uploaded++;
       result.safeToDeleteIds.push(entry.id);
       confirmedBatchHashes.add(entry.sha256);
+      confirmedBatchDHashes.add(entry.dhash);
       await reportStatus({
         currentFile: entry.filename,
         message: "Publicada (" + (idx + 1) + "/" + entries.length + "): " + entry.filename,

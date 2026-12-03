@@ -47,6 +47,7 @@ export async function POST(req: Request) {
       id: string;
       slug: string;
       title: string;
+      status: string;
       perceptualHash: string;
     }[] = [];
 
@@ -64,6 +65,7 @@ export async function POST(req: Request) {
           id: row.id,
           slug: row.slug,
           title: row.title,
+          status: row.status,
           perceptualHash: row.perceptualHash,
         });
       }
@@ -107,6 +109,7 @@ export async function POST(req: Request) {
           id: string;
           slug: string;
           title: string;
+          status: string;
           distance: number;
         } | null = null;
 
@@ -123,6 +126,7 @@ export async function POST(req: Request) {
               id: candidate.id,
               slug: candidate.slug,
               title: candidate.title,
+              status: candidate.status,
               distance: dist,
             };
           }
