@@ -1089,7 +1089,7 @@ const fs = require("fs");
 const p = process.argv[1];
 const cfg = JSON.parse(fs.readFileSync(p, "utf8"));
 cfg.nodePath = process.argv[2];
-fs.writeFileSync(p, JSON.stringify(cfg, null, 2) + "\n", { mode: 0o600 });
+fs.writeFileSync(p, JSON.stringify(cfg, null, 2) + "\\n", { mode: 0o600 });
 ' "$BASE_DIR/config.json" "$NODE_BIN"
 chmod 600 "$BASE_DIR/config.json"
 

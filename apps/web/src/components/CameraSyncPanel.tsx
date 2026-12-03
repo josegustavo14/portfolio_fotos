@@ -6,6 +6,8 @@ import {
   Check,
   Copy,
   Download,
+  Eye,
+  EyeOff,
   KeyRound,
   ShieldAlert,
   Terminal,
@@ -22,6 +24,7 @@ export function CameraSyncPanel() {
   const [loading, setLoading] = useState(true);
   const [working, setWorking] = useState(false);
   const [freshToken, setFreshToken] = useState<string | null>(null);
+  const [showRawCommand, setShowRawCommand] = useState(false);
   const [cameraFilter, setCameraFilter] = useState("FinePix S2980");
   const [deleteAfterSync, setDeleteAfterSync] = useState(true);
   const [fixInvalidDates, setFixInvalidDates] = useState(true);
@@ -303,48 +306,66 @@ export function CameraSyncPanel() {
 
       {freshToken && (
         <div className="space-y-4 rounded-xl border border-[var(--color-accent-primary)]/40 bg-[var(--color-bg-surface)] p-6">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div>
+          <div className="flex flex-wrap items-center justify-between gap-4">
+            <div className="space-y-1">
               <p className="font-mono text-[11px] uppercase tracking-wider text-[var(--color-accent-primary)]">
-                Instalador Pronto · Copie Agora (exibido uma única vez)
+                Instalador Pronto · Token Gerado
               </p>
-              <p className="mt-1 text-xs text-[var(--color-text-secondary)]">
-                Cole no <strong>Terminal</strong> de qualquer Mac com Node.js e
-                Xcode Command Line Tools. Nenhuma credencial do banco ou R2 fica
-                salva no computador — apenas o token revogável.
+              <p className="text-xs text-[var(--color-text-secondary)]">
+                Clique em <strong>Copiar Comando</strong> e cole no{" "}
+                <strong>Terminal</strong> de qualquer Mac. O token fica oculto
+                por segurança e não é exibido novamente ao recarregar a página.
               </p>
             </div>
 
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
                 onClick={() => void copyText("install", installCommand)}
-                className="flex cursor-pointer items-center gap-1.5 rounded-lg border border-[var(--color-border-subtle)] bg-[var(--color-bg-elevated)] px-3 py-2 font-mono text-xs text-[var(--color-text-primary)] hover:border-[var(--color-accent-primary)]"
+                className="flex cursor-pointer items-center gap-2 rounded-lg bg-[var(--color-accent-primary)] px-4 py-2.5 font-mono text-xs font-semibold text-black transition hover:opacity-90"
               >
                 {copiedKey === "install" ? (
-                  <Check className="h-3.5 w-3.5 text-emerald-400" />
+                  <Check className="h-3.5 w-3.5" />
                 ) : (
                   <Copy className="h-3.5 w-3.5" />
                 )}
                 <span>
-                  {copiedKey === "install" ? "Copiado!" : "Copiar Comando"}
+                  {copiedKey === "install"
+                    ? "Comando Copiado!"
+                    : "Copiar Comando"}
                 </span>
               </button>
 
               <button
                 type="button"
                 onClick={() => void handleDownloadCommandFile()}
-                className="flex cursor-pointer items-center gap-1.5 rounded-lg border border-[var(--color-border-subtle)] bg-[var(--color-bg-canvas)] px-3 py-2 font-mono text-xs text-[var(--color-text-secondary)] hover:border-[var(--color-accent-primary)] hover:text-[var(--color-text-primary)]"
+                className="flex cursor-pointer items-center gap-1.5 rounded-lg border border-[var(--color-border-subtle)] bg-[var(--color-bg-canvas)] px-3 py-2.5 font-mono text-xs text-[var(--color-text-secondary)] hover:border-[var(--color-accent-primary)] hover:text-[var(--color-text-primary)]"
               >
                 <Download className="h-3.5 w-3.5" />
                 <span>Baixar .command</span>
               </button>
+
+              <button
+                type="button"
+                onClick={() => setShowRawCommand((v) => !v)}
+                className="flex cursor-pointer items-center gap-1.5 rounded-lg border border-[var(--color-border-subtle)] bg-[var(--color-bg-canvas)] px-3 py-2.5 font-mono text-xs text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)]"
+                title={showRawCommand ? "Ocultar comando" : "Mostrar comando"}
+              >
+                {showRawCommand ? (
+                  <EyeOff className="h-3.5 w-3.5" />
+                ) : (
+                  <Eye className="h-3.5 w-3.5" />
+                )}
+                <span>{showRawCommand ? "Ocultar" : "Ver"}</span>
+              </button>
             </div>
           </div>
 
-          <pre className="overflow-x-auto rounded-lg border border-[var(--color-border-subtle)] bg-[var(--color-bg-canvas)] p-4 font-mono text-xs leading-relaxed text-emerald-300">
-            <code>{installCommand}</code>
-          </pre>
+          {showRawCommand && (
+            <pre className="overflow-x-auto rounded-lg border border-[var(--color-border-subtle)] bg-[var(--color-bg-canvas)] p-4 font-mono text-xs leading-relaxed text-emerald-300">
+              <code>{installCommand}</code>
+            </pre>
+          )}
         </div>
       )}
 
