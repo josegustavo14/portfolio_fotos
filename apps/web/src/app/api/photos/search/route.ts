@@ -8,7 +8,7 @@ import {
   eq,
   gte,
   isNotNull,
-  lte,
+  lt,
   sql,
   type SQL,
 } from "drizzle-orm";
@@ -27,7 +27,7 @@ export async function GET(req: Request) {
 
   const baseConditions: SQL[] = [eq(photos.status, "READY")];
   if (mode === "dark") {
-    baseConditions.push(lte(photos.luminance, LUMINANCE_THRESHOLDS.darkMax));
+    baseConditions.push(lt(photos.luminance, LUMINANCE_THRESHOLDS.lightMin));
   } else if (mode === "light") {
     baseConditions.push(gte(photos.luminance, LUMINANCE_THRESHOLDS.lightMin));
   }

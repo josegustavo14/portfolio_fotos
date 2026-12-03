@@ -61,7 +61,5 @@ export function rgbToHex(r: number, g: number, b: number): string {
 }
 
 export function classifyTonalKey(luminance: number): TonalKey {
-  if (luminance <= LUMINANCE_THRESHOLDS.darkMax) return "low-key";
-  if (luminance >= LUMINANCE_THRESHOLDS.lightMin) return "high-key";
-  return "mid-key";
+  return luminance < LUMINANCE_THRESHOLDS.lightMin ? "low-key" : "high-key";
 }

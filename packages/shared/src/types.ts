@@ -52,6 +52,6 @@ export type PhotoProcessingJob = z.infer<typeof PhotoProcessingJobSchema>;
 export const PHOTO_PROCESSING_QUEUE = "photo-processing";
 
 export const LUMINANCE_THRESHOLDS = {
-  darkMax: 0.45,
-  lightMin: 0.55,
+  darkMax: 0.5,
+  lightMin: 0.5,
 } as const;

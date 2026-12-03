@@ -63,7 +63,7 @@ export function GalleryClient({ initialPhotos }: GalleryClientProps) {
     const source = searchResults ?? initialPhotos;
     return source.filter((p) =>
       theme === "dark"
-        ? p.luminance <= LUMINANCE_THRESHOLDS.darkMax
+        ? p.luminance < LUMINANCE_THRESHOLDS.lightMin
         : p.luminance >= LUMINANCE_THRESHOLDS.lightMin
     );
   }, [initialPhotos, searchResults, theme]);
