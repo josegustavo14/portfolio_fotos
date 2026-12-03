@@ -14,7 +14,7 @@ import {
   ExifDataSchema,
   HistogramDataSchema,
 } from "@portfolio/shared";
-import { isAdminRequest } from "@/lib/auth";
+import { isAdminOrCameraSyncRequest } from "@/lib/camera-sync-auth";
 
 const PART_SIZE = 5 * 1024 * 1024; // 5 MB S3/R2 minimum multipart size
 
@@ -92,7 +92,7 @@ function makeSlug(filename: string): string {
 }
 
 export async function POST(req: Request) {
-  if (!(await isAdminRequest(req))) {
+  if (!(await isAdminOrCameraSyncRequest(req))) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
@@ -103,40 +103,62 @@ export async function POST(req: Request) {
     if (body.action === "prepare-browser") {
       // Enforce exact deduplication before creating a record or uploading to R2
       const [duplicate] = await db
-        .select({ id: photos.id, slug: photos.slug, title: photos.title })
+        .select({
+          id: photos.id,
+          slug: photos.slug,
+          title: photos.title,
+          status: photos.status,
+        })
         .from(photos)
         .where(eq(photos.contentHash, body.contentHash))
         .limit(1);
 
+      let photoId: string;
+
       if (duplicate) {
-        return NextResponse.json(
-          {
-            error: `Imagem duplicada: já existe no acervo como "${duplicate.title}"`,
-            duplicate,
-          },
-          { status: 409 }
-        );
-      }
+        if (duplicate.status === "READY") {
+          return NextResponse.json(
+            {
+              error: `Imagem duplicada: já existe no acervo como "${duplicate.title}"`,
+              duplicate,
+            },
+            { status: 409 }
+          );
+        }
 
-      const slug = makeSlug(body.filename);
-      const [inserted] = await db
-        .insert(photos)
-        .values({
-          slug,
-          title: body.filename.replace(/\.[^.]+$/, ""),
-          originalFilename: body.filename,
-          contentHash: body.contentHash,
-          perceptualHash: body.perceptualHash ?? null,
-          status: "UPLOADING",
-          fileSizeBytes: body.fileSize,
-        })
-        .returning({ id: photos.id });
+        // Reuse incomplete/failed upload row so a retry succeeds cleanly
+        await db
+          .update(photos)
+          .set({
+            status: "UPLOADING",
+            fileSizeBytes: body.fileSize,
+            perceptualHash: body.perceptualHash ?? null,
+            updatedAt: new Date(),
+          })
+          .where(eq(photos.id, duplicate.id));
+        photoId = duplicate.id;
+      } else {
+        const slug = makeSlug(body.filename);
+        const [inserted] = await db
+          .insert(photos)
+          .values({
+            slug,
+            title: body.filename.replace(/\.[^.]+$/, ""),
+            originalFilename: body.filename,
+            contentHash: body.contentHash,
+            perceptualHash: body.perceptualHash ?? null,
+            status: "UPLOADING",
+            fileSizeBytes: body.fileSize,
+          })
+          .returning({ id: photos.id });
 
-      if (!inserted) {
-        return NextResponse.json(
-          { error: "Failed to create photo record" },
-          { status: 500 }
-        );
+        if (!inserted) {
+          return NextResponse.json(
+            { error: "Failed to create photo record" },
+            { status: 500 }
+          );
+        }
+        photoId = inserted.id;
       }
 
       // Content-addressed immutable keys using the first 16 chars of SHA-256
@@ -170,7 +192,7 @@ export async function POST(req: Request) {
       ]);
 
       return NextResponse.json({
-        photoId: inserted.id,
+        photoId,
         keys,
         uploadUrls: {
           original: originalUrl,

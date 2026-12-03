@@ -1,8 +1,18 @@
 import { NextResponse, type NextRequest } from "next/server";
 import {
   ADMIN_SESSION_COOKIE,
+  extractBearerToken,
   verifyAdminSessionToken,
+  verifyCameraSyncTokenSignature,
 } from "@/lib/auth";
+
+function isCameraSyncBearerRoute(pathname: string): boolean {
+  return (
+    pathname === "/api/admin/uploads" ||
+    pathname === "/api/admin/uploads/check" ||
+    pathname === "/api/admin/camera-sync/install"
+  );
+}
 
 export async function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl;
@@ -15,7 +25,14 @@ export async function middleware(request: NextRequest) {
   }
 
   const token = request.cookies.get(ADMIN_SESSION_COOKIE)?.value;
-  const valid = await verifyAdminSessionToken(token);
+  let valid = await verifyAdminSessionToken(token);
+
+  if (!valid && isCameraSyncBearerRoute(pathname)) {
+    const bearer = extractBearerToken(request);
+    if (bearer) {
+      valid = await verifyCameraSyncTokenSignature(bearer);
+    }
+  }
 
   if (!valid) {
     if (pathname.startsWith("/api/admin")) {

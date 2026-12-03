@@ -20,6 +20,7 @@ import {
   computeFileSha256,
   processPhotoInBrowser,
 } from "@/lib/browser-image-pipeline";
+import { CameraSyncPanel } from "@/components/CameraSyncPanel";
 
 interface AdminPhoto {
   id: string;
@@ -72,7 +73,7 @@ interface ActiveUpload {
   error?: string;
 }
 
-type AdminTab = "upload" | "photos" | "albums";
+type AdminTab = "upload" | "photos" | "albums" | "camera";
 
 function formatMb(bytes: number | null): string {
   if (!bytes) return "—";
@@ -656,6 +657,7 @@ export default function AdminPage() {
                 ],
                 ["photos", `⊞ Todas as Fotos (${counts.total})`],
                 ["albums", `◫ Álbuns & Séries (${albums.length})`],
+                ["camera", "⎋ Auto-Sync Mac"],
               ] as const
             ).map(([key, label]) => (
               <button
@@ -706,14 +708,18 @@ export default function AdminPage() {
                 ? "Ingestão & Pipeline Assíncrono"
                 : tab === "photos"
                   ? "Curadoria & Metadados"
-                  : "Coleções Narrativas"}
+                  : tab === "albums"
+                    ? "Coleções Narrativas"
+                    : "Agente Nativo · USB PTP"}
             </p>
             <h1 className="mt-1 font-serif text-4xl text-[var(--color-text-primary)]">
               {tab === "upload"
                 ? "Enviar Novas Fotografias"
                 : tab === "photos"
                   ? "Todas as Fotografias"
-                  : "Álbuns & Séries"}
+                  : tab === "albums"
+                    ? "Álbuns & Séries"
+                    : "Auto-Sync da Câmera"}
             </h1>
           </div>
 
@@ -738,7 +744,7 @@ export default function AdminPage() {
         {/* Mobile Tab Switcher + Logout */}
         <div className="flex items-center justify-between gap-2 md:hidden">
           <div className="flex flex-1 gap-1.5">
-            {(["upload", "photos", "albums"] as const).map((t) => (
+            {(["upload", "photos", "albums", "camera"] as const).map((t) => (
               <button
                 key={t}
                 type="button"
@@ -753,7 +759,9 @@ export default function AdminPage() {
                   ? "Upload"
                   : t === "photos"
                     ? `Fotos (${counts.total})`
-                    : `Álbuns (${albums.length})`}
+                    : t === "albums"
+                      ? `Álbuns (${albums.length})`
+                      : "Câmera"}
               </button>
             ))}
           </div>
@@ -1185,6 +1193,8 @@ export default function AdminPage() {
             </div>
           </section>
         )}
+
+        {tab === "camera" && <CameraSyncPanel />}
       </main>
 
       {/* Inline Photo Edit Modal */}

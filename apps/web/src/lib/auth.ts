@@ -89,6 +89,36 @@ export async function isAdminRequest(req: Request): Promise<boolean> {
   return verifyAdminSessionToken(token);
 }
 
+export function extractBearerToken(req: Request): string | null {
+  const header = req.headers.get("authorization");
+  if (!header) return null;
+  const match = /^Bearer\s+(.+)$/i.exec(header.trim());
+  return match?.[1]?.trim() || null;
+}
+
+export async function createCameraSyncToken(): Promise<string> {
+  const bytes = new Uint8Array(18);
+  crypto.getRandomValues(bytes);
+  const nonce = toHex(bytes.buffer);
+  const payload = `cam.${nonce}`;
+  const sig = await hmacHex(payload, getSessionSecret());
+  return `${payload}.${sig}`;
+}
+
+export async function verifyCameraSyncTokenSignature(
+  token: string | undefined | null
+): Promise<boolean> {
+  if (!token) return false;
+  const parts = token.split(".");
+  if (parts.length !== 3) return false;
+  const [prefix, nonce, providedSig] = parts;
+  if (prefix !== "cam" || !nonce || !providedSig) return false;
+  if (!/^[a-f0-9]{16,64}$/i.test(nonce)) return false;
+
+  const expectedSig = await hmacHex(`${prefix}.${nonce}`, getSessionSecret());
+  return constantTimeEqual(providedSig, expectedSig);
+}
+
 export function getSessionCookieOptions() {
   return {
     name: ADMIN_SESSION_COOKIE,

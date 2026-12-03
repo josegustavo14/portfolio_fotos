@@ -6,7 +6,7 @@ import {
   dHashHammingDistance,
   PERCEPTUAL_DUPLICATE_MAX_DISTANCE,
 } from "@portfolio/shared";
-import { isAdminRequest } from "@/lib/auth";
+import { isAdminOrCameraSyncRequest } from "@/lib/camera-sync-auth";
 
 const CheckItemSchema = z.object({
   localId: z.string().min(1),
@@ -20,7 +20,7 @@ const CheckRequestSchema = z.object({
 });
 
 export async function POST(req: Request) {
-  if (!(await isAdminRequest(req))) {
+  if (!(await isAdminOrCameraSyncRequest(req))) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
@@ -32,6 +32,7 @@ export async function POST(req: Request) {
         id: photos.id,
         slug: photos.slug,
         title: photos.title,
+        status: photos.status,
         contentHash: photos.contentHash,
         perceptualHash: photos.perceptualHash,
       })
@@ -40,7 +41,7 @@ export async function POST(req: Request) {
 
     const byContentHash = new Map<
       string,
-      { id: string; slug: string; title: string }
+      { id: string; slug: string; title: string; status: string }
     >();
     const withPerceptual: {
       id: string;
@@ -55,6 +56,7 @@ export async function POST(req: Request) {
           id: row.id,
           slug: row.slug,
           title: row.title,
+          status: row.status,
         });
       }
       if (row.perceptualHash) {
@@ -73,6 +75,7 @@ export async function POST(req: Request) {
         id: photos.id,
         slug: photos.slug,
         title: photos.title,
+        status: photos.status,
         contentHash: photos.contentHash,
       })
       .from(photos)
@@ -84,6 +87,7 @@ export async function POST(req: Request) {
           id: row.id,
           slug: row.slug,
           title: row.title,
+          status: row.status,
         });
       }
     }
