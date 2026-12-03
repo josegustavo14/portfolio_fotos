@@ -46,14 +46,21 @@ export async function generateAndUploadVariants(
   );
   const thumbhash = Buffer.from(hashBytes).toString("base64");
 
-  // 2. High-quality downloads (preserve ICC profile, strip EXIF/GPS by default in sharp)
+  const isRawJpeg =
+    originalBuffer.length >= 2 &&
+    originalBuffer[0] === 0xff &&
+    originalBuffer[1] === 0xd8;
+
+  // 2. Preserve raw camera JPEG bytes untouched for Original download; generate resized 4K/Web + display variants
   const [fullBuf, fourKBuf, webBuf, avif640Buf, avif1280Buf, avif2400Buf, webp1280Buf] =
     await Promise.all([
-      base
-        .clone()
-        .keepIccProfile()
-        .jpeg({ quality: 98, chromaSubsampling: "4:4:4", mozjpeg: true })
-        .toBuffer(),
+      isRawJpeg
+        ? Promise.resolve(originalBuffer)
+        : base
+            .clone()
+            .keepIccProfile()
+            .jpeg({ quality: 98, chromaSubsampling: "4:4:4", mozjpeg: true })
+            .toBuffer(),
       base
         .clone()
         .keepIccProfile()

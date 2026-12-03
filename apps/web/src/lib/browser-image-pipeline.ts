@@ -338,6 +338,9 @@ export async function processPhotoInBrowser(
     const analysis = computeThumbHashAndAnalysis(bitmap);
 
     onStage?.("Gerando versões otimizadas e downloads em alta...", 45);
+    const isJpegFile =
+      file.type === "image/jpeg" || /\.jpe?g$/i.test(file.name);
+
     const [
       original,
       download4k,
@@ -347,7 +350,9 @@ export async function processPhotoInBrowser(
       webp960,
       webp640,
     ] = await Promise.all([
-      encodeBitmap(bitmap, null, "image/jpeg", 0.96),
+      isJpegFile
+        ? Promise.resolve<Blob>(file)
+        : encodeBitmap(bitmap, null, "image/jpeg", 0.98),
       encodeBitmap(bitmap, 3840, "image/jpeg", 0.92),
       encodeBitmap(bitmap, 1920, "image/jpeg", 0.88),
       encodeBitmap(bitmap, 2400, "image/webp", 0.86),

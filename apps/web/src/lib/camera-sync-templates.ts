@@ -732,6 +732,8 @@ async function processPhotoBuffer(rawBuffer, contentHash, precomputedDHash, fixI
   const meta = await base.metadata();
   const width = meta.width ?? 0;
   const height = meta.height ?? 0;
+  const isRawJpeg =
+    rawBuffer.length >= 2 && rawBuffer[0] === 0xff && rawBuffer[1] === 0xd8;
 
   const [
     exif,
@@ -750,7 +752,9 @@ async function processPhotoBuffer(rawBuffer, contentHash, precomputedDHash, fixI
     base.clone().resize(100, 100, { fit: "inside" }).ensureAlpha().raw().toBuffer({ resolveWithObject: true }),
     base.clone().resize(256, 256, { fit: "inside" }).removeAlpha().raw().toBuffer({ resolveWithObject: true }),
     precomputedDHash ? Promise.resolve(precomputedDHash) : computeBufferDHash(rawBuffer),
-    base.clone().keepIccProfile().jpeg({ quality: 98, chromaSubsampling: "4:4:4", mozjpeg: true }).toBuffer(),
+    isRawJpeg
+      ? Promise.resolve(rawBuffer)
+      : base.clone().keepIccProfile().jpeg({ quality: 98, chromaSubsampling: "4:4:4", mozjpeg: true }).toBuffer(),
     base.clone().keepIccProfile().resize(3840, 3840, { fit: "inside", withoutEnlargement: true }).jpeg({ quality: 94, mozjpeg: true }).toBuffer(),
     base.clone().keepIccProfile().resize(1920, 1920, { fit: "inside", withoutEnlargement: true }).jpeg({ quality: 90, mozjpeg: true }).toBuffer(),
     base.clone().resize(2400, 2400, { fit: "inside", withoutEnlargement: true }).webp({ quality: 86 }).toBuffer(),
