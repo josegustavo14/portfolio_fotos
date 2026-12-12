@@ -8,6 +8,10 @@ import {
   photos,
 } from "@portfolio/db";
 import { isAdminRequest } from "@/lib/auth";
+import {
+  getTrashExpiresAt,
+  purgeExpiredTrashedPhotos,
+} from "@/lib/photo-trash";
 
 export async function GET(req: Request) {
   if (!(await isAdminRequest(req))) {
@@ -15,6 +19,9 @@ export async function GET(req: Request) {
   }
 
   try {
+    // Automatically purge TRASHED photos older than 30 days
+    await purgeExpiredTrashedPhotos();
+
     const [photoRows, linkRows] = await Promise.all([
       db.select().from(photos).orderBy(desc(photos.createdAt)),
       db
@@ -35,22 +42,28 @@ export async function GET(req: Request) {
     }
 
     const counts = {
-      total: photoRows.length,
+      total: 0,
       uploading: 0,
       queued: 0,
       processing: 0,
       ready: 0,
       archived: 0,
+      trashed: 0,
       failed: 0,
     };
 
     const items = photoRows.map((row) => {
-      if (row.status === "UPLOADING") counts.uploading++;
-      else if (row.status === "QUEUED") counts.queued++;
-      else if (row.status === "PROCESSING") counts.processing++;
-      else if (row.status === "READY") counts.ready++;
-      else if (row.status === "ARCHIVED") counts.archived++;
-      else if (row.status === "FAILED") counts.failed++;
+      if (row.status === "TRASHED") {
+        counts.trashed++;
+      } else {
+        counts.total++;
+        if (row.status === "UPLOADING") counts.uploading++;
+        else if (row.status === "QUEUED") counts.queued++;
+        else if (row.status === "PROCESSING") counts.processing++;
+        else if (row.status === "READY") counts.ready++;
+        else if (row.status === "ARCHIVED") counts.archived++;
+        else if (row.status === "FAILED") counts.failed++;
+      }
 
       return {
         id: row.id,
@@ -88,6 +101,10 @@ export async function GET(req: Request) {
                     : null,
         exif: row.exif ?? null,
         albums: linksByPhoto.get(row.id) ?? [],
+        trashExpiresAt:
+          row.status === "TRASHED"
+            ? getTrashExpiresAt(row.updatedAt).toISOString()
+            : null,
         createdAt: row.createdAt.toISOString(),
         updatedAt: row.updatedAt.toISOString(),
       };

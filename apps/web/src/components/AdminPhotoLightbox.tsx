@@ -10,6 +10,7 @@ import {
   ExternalLink,
   Loader2,
   Pencil,
+  RotateCcw,
   Sparkles,
   Trash2,
   X,
@@ -29,6 +30,14 @@ export interface AdminLightboxPhoto {
   previewUrl: string | null;
   largePreviewUrl: string | null;
   exif: ExifData | null;
+  trashExpiresAt?: string | null;
+}
+
+function formatDaysLeft(iso?: string | null): string {
+  if (!iso) return "30 dias";
+  const ms = new Date(iso).getTime() - Date.now();
+  const days = Math.max(1, Math.ceil(ms / (24 * 60 * 60 * 1000)));
+  return days === 1 ? "1 dia" : `${days} dias`;
 }
 
 function formatSize(bytes: number | null): string {
@@ -55,6 +64,7 @@ export function AdminPhotoLightbox({
   defaultAutoAdvance = false,
   onClose,
   onToggleArchive,
+  onRestore,
   onDelete,
   onEdit,
 }: {
@@ -64,7 +74,8 @@ export function AdminPhotoLightbox({
   defaultAutoAdvance?: boolean;
   onClose: () => void;
   onToggleArchive: (photo: AdminLightboxPhoto) => Promise<void>;
-  onDelete: (photo: AdminLightboxPhoto) => Promise<void>;
+  onRestore?: (photo: AdminLightboxPhoto) => Promise<void>;
+  onDelete: (photo: AdminLightboxPhoto, permanent: boolean) => Promise<void>;
   onEdit: (photo: AdminLightboxPhoto) => void;
 }) {
   const [index, setIndex] = useState(() =>
@@ -131,6 +142,16 @@ export function AdminPhotoLightbox({
 
   const handleToggle = useCallback(async () => {
     if (!current || busyAction) return;
+    if (current.status === "TRASHED") {
+      if (!onRestore) return;
+      setBusyAction("status");
+      try {
+        await onRestore(current);
+      } finally {
+        setBusyAction(null);
+      }
+      return;
+    }
     if (current.status !== "READY" && current.status !== "ARCHIVED") return;
     setBusyAction("status");
     try {
@@ -141,17 +162,18 @@ export function AdminPhotoLightbox({
     } finally {
       setBusyAction(null);
     }
-  }, [current, busyAction, onToggleArchive, autoAdvance, index, photos.length]);
+  }, [current, busyAction, onRestore, onToggleArchive, autoAdvance, index, photos.length]);
 
   const handleDeleteClick = useCallback(async () => {
     if (!current || busyAction) return;
-    if (confirmDeleteId !== current.id) {
+    const isPermanent = current.status === "TRASHED";
+    if (isPermanent && confirmDeleteId !== current.id) {
       setConfirmDeleteId(current.id);
       return;
     }
     setBusyAction("delete");
     try {
-      await onDelete(current);
+      await onDelete(current, isPermanent);
       setConfirmDeleteId(null);
     } finally {
       setBusyAction(null);
@@ -196,6 +218,7 @@ export function AdminPhotoLightbox({
 
   const isArchived = current.status === "ARCHIVED";
   const isReady = current.status === "READY";
+  const isTrashed = current.status === "TRASHED";
   const readyCount = photos.filter((p) => p.status === "READY").length;
   const archivedCount = photos.filter((p) => p.status === "ARCHIVED").length;
   const imgSrc = current.largePreviewUrl ?? current.previewUrl;
@@ -226,14 +249,18 @@ export function AdminPhotoLightbox({
                 ? "border-emerald-500/40 bg-emerald-500/15 text-emerald-300"
                 : isArchived
                   ? "border-amber-500/40 bg-amber-500/15 text-amber-300"
-                  : "border-zinc-600 bg-zinc-800 text-zinc-300"
+                  : isTrashed
+                    ? "border-red-500/40 bg-red-500/15 text-red-300"
+                    : "border-zinc-600 bg-zinc-800 text-zinc-300"
             }`}
           >
             {isReady
               ? "● PUBLICADA NO PORTFÓLIO"
               : isArchived
                 ? "◫ ARQUIVADA (OCULTA)"
-                : current.status}
+                : isTrashed
+                  ? `🗑 LIXEIRA · EXCLUI EM ${formatDaysLeft(current.trashExpiresAt).toUpperCase()}`
+                  : current.status}
           </span>
         </div>
 
@@ -323,6 +350,25 @@ export function AdminPhotoLightbox({
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
+            {isTrashed && onRestore && (
+              <button
+                type="button"
+                disabled={busyAction !== null}
+                onClick={() => void handleToggle()}
+                className="flex cursor-pointer items-center gap-2 rounded-lg bg-emerald-500 px-4 py-2 text-xs font-semibold text-black transition hover:bg-emerald-400 disabled:opacity-50"
+              >
+                {busyAction === "status" ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <RotateCcw className="h-4 w-4" />
+                )}
+                <span>Restaurar da Lixeira</span>
+                <kbd className="hidden rounded bg-black/20 px-1.5 py-0.5 font-mono text-[10px] sm:inline">
+                  P
+                </kbd>
+              </button>
+            )}
+
             {(isArchived || isReady) && (
               <button
                 type="button"
@@ -361,14 +407,16 @@ export function AdminPhotoLightbox({
               </button>
             )}
 
-            <button
-              type="button"
-              onClick={() => onEdit(current)}
-              className="flex cursor-pointer items-center gap-1.5 rounded-lg border border-white/15 bg-white/5 px-3 py-2 text-xs text-zinc-200 transition hover:bg-white/15"
-            >
-              <Pencil className="h-3.5 w-3.5" />
-              <span>Editar</span>
-            </button>
+            {!isTrashed && (
+              <button
+                type="button"
+                onClick={() => onEdit(current)}
+                className="flex cursor-pointer items-center gap-1.5 rounded-lg border border-white/15 bg-white/5 px-3 py-2 text-xs text-zinc-200 transition hover:bg-white/15"
+              >
+                <Pencil className="h-3.5 w-3.5" />
+                <span>Editar</span>
+              </button>
+            )}
 
             {isReady && (
               <Link
@@ -390,6 +438,11 @@ export function AdminPhotoLightbox({
                   ? "border-red-500 bg-red-600 text-white hover:bg-red-500"
                   : "border-red-500/30 bg-red-500/10 text-red-400 hover:bg-red-500/20"
               }`}
+              title={
+                isTrashed
+                  ? "Apagar permanentemente do banco e do R2"
+                  : "Mover para a Lixeira (mantida por 30 dias)"
+              }
             >
               {busyAction === "delete" ? (
                 <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -397,9 +450,11 @@ export function AdminPhotoLightbox({
                 <Trash2 className="h-3.5 w-3.5" />
               )}
               <span>
-                {confirmDeleteId === current.id
-                  ? "Confirmar exclusão?"
-                  : "Excluir"}
+                {isTrashed
+                  ? confirmDeleteId === current.id
+                    ? "Confirmar exclusão definitiva?"
+                    : "Excluir de vez"
+                  : "Mover p/ Lixeira"}
               </span>
             </button>
           </div>
@@ -445,8 +500,9 @@ export function AdminPhotoLightbox({
         )}
 
         <p className="mt-2 hidden font-mono text-[10px] text-zinc-500 md:block">
-          Atalhos: ← / → navegar · P ou Espaço publicar/arquivar · E editar ·
-          Del excluir (2×) · Esc fechar
+          Atalhos: ← / → navegar · P ou Espaço{" "}
+          {isTrashed ? "restaurar" : "publicar/arquivar"} · E editar · Del{" "}
+          {isTrashed ? "excluir de vez (2×)" : "mover p/ lixeira"} · Esc fechar
         </p>
       </div>
     </div>

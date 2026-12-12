@@ -1,8 +1,12 @@
 import { NextResponse } from "next/server";
 import { eq } from "drizzle-orm";
 import { z } from "zod";
-import { albumPhotos, db, deleteObjects, photos } from "@portfolio/db";
+import { albumPhotos, db, photos } from "@portfolio/db";
 import { isAdminRequest } from "@/lib/auth";
+import {
+  getTrashExpiresAt,
+  permanentlyDeletePhotos,
+} from "@/lib/photo-trash";
 
 const PatchPhotoSchema = z.object({
   title: z.string().min(1).max(200).optional(),
@@ -11,6 +15,7 @@ const PatchPhotoSchema = z.object({
   albumIds: z.array(z.string().uuid()).optional(),
   requeue: z.boolean().optional(),
   archived: z.boolean().optional(),
+  restore: z.boolean().optional(),
 });
 
 export async function PATCH(
@@ -49,7 +54,9 @@ export async function PATCH(
     if (body.requeue && existing.r2StagingKey) {
       updateValues.status = "QUEUED";
     }
-    if (body.archived === true && existing.status === "READY") {
+    if (body.restore && existing.status === "TRASHED") {
+      updateValues.status = "ARCHIVED";
+    } else if (body.archived === true && existing.status === "READY") {
       updateValues.status = "ARCHIVED";
     } else if (body.archived === false && existing.status === "ARCHIVED") {
       updateValues.status = "READY";
@@ -86,6 +93,8 @@ export async function DELETE(
   }
 
   const { id } = await context.params;
+  const { searchParams } = new URL(req.url);
+  const permanent = searchParams.get("permanent") === "true";
 
   try {
     const [existing] = await db
@@ -98,34 +107,28 @@ export async function DELETE(
       return NextResponse.json({ error: "Photo not found" }, { status: 404 });
     }
 
-    const keysToDelete = [
-      existing.r2StagingKey,
-      existing.r2OriginalKey,
-      existing.r2DownloadFullKey,
-      existing.r2Download4kKey,
-      existing.r2DownloadWebKey,
-      existing.r2Variants?.avif640,
-      existing.r2Variants?.avif1280,
-      existing.r2Variants?.avif2400,
-      existing.r2Variants?.webp640,
-      existing.r2Variants?.webp960,
-      existing.r2Variants?.webp1280,
-      existing.r2Variants?.webp2400,
-    ].filter((k): k is string => Boolean(k));
-
-    await db.delete(photos).where(eq(photos.id, id));
-
-    // Clean up R2 / MinIO objects in background-safe manner
-    try {
-      await deleteObjects(keysToDelete);
-    } catch (storageErr) {
-      console.warn("[admin/photos] R2 cleanup warning:", storageErr);
+    if (permanent) {
+      const { deletedObjects } = await permanentlyDeletePhotos([existing]);
+      return NextResponse.json({
+        ok: true,
+        id,
+        permanent: true,
+        deletedObjects,
+      });
     }
+
+    // Soft-delete: move to Trash with 30-day retention
+    const now = new Date();
+    await db
+      .update(photos)
+      .set({ status: "TRASHED", updatedAt: now })
+      .where(eq(photos.id, id));
 
     return NextResponse.json({
       ok: true,
       id,
-      deletedObjects: keysToDelete.length,
+      trashed: true,
+      trashExpiresAt: getTrashExpiresAt(now).toISOString(),
     });
   } catch (err) {
     console.error("[admin/photos] DELETE failed:", err);

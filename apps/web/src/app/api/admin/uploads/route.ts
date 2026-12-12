@@ -116,9 +116,17 @@ export async function POST(req: Request) {
       let photoId: string;
 
       if (duplicate) {
-        if (duplicate.status === "READY" || duplicate.status === "ARCHIVED") {
+        if (
+          duplicate.status === "READY" ||
+          duplicate.status === "ARCHIVED" ||
+          duplicate.status === "TRASHED"
+        ) {
           const suffix =
-            duplicate.status === "ARCHIVED" ? " (arquivada)" : "";
+            duplicate.status === "ARCHIVED"
+              ? " (arquivada)"
+              : duplicate.status === "TRASHED"
+                ? " (na Lixeira — restaure ou esvazie a Lixeira)"
+                : "";
           return NextResponse.json(
             {
               error: `Imagem duplicada: já existe no acervo como "${duplicate.title}"${suffix}`,

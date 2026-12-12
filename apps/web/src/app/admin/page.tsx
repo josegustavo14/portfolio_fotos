@@ -50,6 +50,7 @@ interface AdminPhoto {
   largePreviewUrl: string | null;
   exif: ExifData | null;
   albums: { id: string; title: string }[];
+  trashExpiresAt: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -74,6 +75,7 @@ interface PhotoCounts {
   processing: number;
   ready: number;
   archived: number;
+  trashed: number;
   failed: number;
 }
 
@@ -94,6 +96,13 @@ function formatMb(bytes: number | null): string {
   return `${Math.round(bytes / 1024)} KB`;
 }
 
+function formatDaysLeft(iso?: string | null): string {
+  if (!iso) return "30 dias";
+  const ms = new Date(iso).getTime() - Date.now();
+  const days = Math.max(1, Math.ceil(ms / (24 * 60 * 60 * 1000)));
+  return days === 1 ? "1 dia" : `${days} dias`;
+}
+
 function statusBadge(status: PhotoStatus) {
   switch (status) {
     case "READY":
@@ -105,6 +114,11 @@ function statusBadge(status: PhotoStatus) {
       return {
         label: "◫ ARQUIVADA",
         cls: "text-zinc-400 border-zinc-600/60 bg-zinc-800/60",
+      };
+    case "TRASHED":
+      return {
+        label: "🗑 LIXEIRA",
+        cls: "text-red-300 border-red-500/30 bg-red-500/10",
       };
     case "PROCESSING":
       return {
@@ -140,11 +154,13 @@ export default function AdminPage() {
     processing: 0,
     ready: 0,
     archived: 0,
+    trashed: 0,
     failed: 0,
   });
-  const [photoFilter, setPhotoFilter] = useState<"all" | "ready" | "archived">(
-    "all"
-  );
+  const [photoFilter, setPhotoFilter] = useState<
+    "all" | "ready" | "archived" | "trashed"
+  >("all");
+  const [confirmEmptyTrash, setConfirmEmptyTrash] = useState(false);
   const [togglingArchiveId, setTogglingArchiveId] = useState<string | null>(
     null
   );
@@ -575,6 +591,12 @@ export default function AdminPage() {
     return () => clearTimeout(t);
   }, [confirmBulkDelete]);
 
+  useEffect(() => {
+    if (!confirmEmptyTrash) return;
+    const t = setTimeout(() => setConfirmEmptyTrash(false), 4000);
+    return () => clearTimeout(t);
+  }, [confirmEmptyTrash]);
+
   const handleToggleArchive = async (
     photo: Pick<AdminPhoto, "id" | "status">
   ) => {
@@ -594,10 +616,30 @@ export default function AdminPage() {
     }
   };
 
-  const executeDeletePhoto = async (photoId: string) => {
+  const handleRestoreFromTrash = async (photoId: string) => {
+    setTogglingArchiveId(photoId);
+    try {
+      const res = await fetch(`/api/admin/photos/${photoId}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ restore: true }),
+      });
+      if (res.ok) {
+        setSelectedPhotoIds((prev) => prev.filter((id) => id !== photoId));
+        await loadData();
+      }
+    } finally {
+      setTogglingArchiveId(null);
+    }
+  };
+
+  const executeDeletePhoto = async (photoId: string, permanent = false) => {
     setDeletingPhotoId(photoId);
     try {
-      await fetch(`/api/admin/photos/${photoId}`, { method: "DELETE" });
+      const url = permanent
+        ? `/api/admin/photos/${photoId}?permanent=true`
+        : `/api/admin/photos/${photoId}`;
+      await fetch(url, { method: "DELETE" });
       if (editingPhoto?.id === photoId) setEditingPhoto(null);
       setSelectedPhotoIds((prev) => prev.filter((id) => id !== photoId));
       setLastUploadedIds((prev) => prev.filter((id) => id !== photoId));
@@ -609,11 +651,39 @@ export default function AdminPage() {
   };
 
   const handleDeletePhoto = async (photo: AdminPhoto) => {
-    if (confirmDeleteId !== photo.id) {
-      setConfirmDeleteId(photo.id);
+    if (photo.status === "TRASHED") {
+      if (confirmDeleteId !== photo.id) {
+        setConfirmDeleteId(photo.id);
+        return;
+      }
+      await executeDeletePhoto(photo.id, true);
       return;
     }
-    await executeDeletePhoto(photo.id);
+    // Soft-delete: move directly to Trash (recoverable for 30 days)
+    await executeDeletePhoto(photo.id, false);
+  };
+
+  const handleEmptyTrash = async () => {
+    if (bulkBusy) return;
+    if (!confirmEmptyTrash) {
+      setConfirmEmptyTrash(true);
+      return;
+    }
+    setBulkBusy(true);
+    try {
+      const res = await fetch("/api/admin/photos/bulk", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "empty_trash" }),
+      });
+      if (res.ok) {
+        setConfirmEmptyTrash(false);
+        setSelectedPhotoIds([]);
+        await loadData();
+      }
+    } finally {
+      setBulkBusy(false);
+    }
   };
 
   const toggleSelectPhoto = (photoId: string) => {
@@ -624,9 +694,11 @@ export default function AdminPage() {
     );
   };
 
-  const handleBulkAction = async (action: "publish" | "archive" | "delete") => {
+  const handleBulkAction = async (
+    action: "publish" | "archive" | "delete" | "restore" | "permanent_delete"
+  ) => {
     if (selectedPhotoIds.length === 0 || bulkBusy) return;
-    if (action === "delete" && !confirmBulkDelete) {
+    if (action === "permanent_delete" && !confirmBulkDelete) {
       setConfirmBulkDelete(true);
       return;
     }
@@ -638,7 +710,7 @@ export default function AdminPage() {
         body: JSON.stringify({ action, photoIds: selectedPhotoIds }),
       });
       if (res.ok) {
-        if (action === "delete") {
+        if (action === "delete" || action === "permanent_delete") {
           const deletedSet = new Set(selectedPhotoIds);
           setLastUploadedIds((prev) => prev.filter((id) => !deletedSet.has(id)));
         }
@@ -801,18 +873,39 @@ export default function AdminPage() {
         new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
     );
   const queuePhotos = photos.filter(
-    (p) => p.status !== "READY" && p.status !== "ARCHIVED"
+    (p) =>
+      p.status !== "READY" &&
+      p.status !== "ARCHIVED" &&
+      p.status !== "TRASHED"
   );
   const filteredPhotos = photos.filter((p) => {
     if (photoFilter === "ready") return p.status === "READY";
     if (photoFilter === "archived") return p.status === "ARCHIVED";
-    return true;
+    if (photoFilter === "trashed") return p.status === "TRASHED";
+    return p.status !== "TRASHED";
   });
 
   const lightboxPhotos: AdminLightboxPhoto[] = lightboxSession
     ? lightboxSession.photoIds
         .map((id) => photos.find((p) => p.id === id))
-        .filter((p): p is AdminPhoto => Boolean(p))
+        .filter((p): p is AdminPhoto => {
+          if (!p) return false;
+          // Remove from non-trash lightbox once moved to Trash
+          if (
+            !lightboxSession.heading.includes("Lixeira") &&
+            p.status === "TRASHED"
+          ) {
+            return false;
+          }
+          // Remove from Trash lightbox once restored
+          if (
+            lightboxSession.heading.includes("Lixeira") &&
+            p.status !== "TRASHED"
+          ) {
+            return false;
+          }
+          return true;
+        })
     : [];
 
   const lastUploadedExistingCount = lastUploadedIds.filter((id) =>
@@ -868,6 +961,7 @@ export default function AdminPage() {
             </p>
             <p className="mt-1.5 text-[var(--color-text-primary)]">
               {counts.ready} prontas · {counts.archived} arquivadas
+              {counts.trashed > 0 ? ` · ${counts.trashed} na lixeira` : ""}
             </p>
             <p className="mt-0.5 text-[11px] text-[var(--color-text-muted)]">
               Processamento direto no navegador
@@ -1226,15 +1320,22 @@ export default function AdminPage() {
                     ["all", `Todas (${counts.total})`],
                     ["ready", `Publicadas (${counts.ready})`],
                     ["archived", `Arquivadas (${counts.archived})`],
+                    ["trashed", `Lixeira (${counts.trashed})`],
                   ] as const
                 ).map(([key, label]) => (
                   <button
                     key={key}
                     type="button"
-                    onClick={() => setPhotoFilter(key)}
+                    onClick={() => {
+                      setPhotoFilter(key);
+                      setSelectedPhotoIds([]);
+                      setConfirmBulkDelete(false);
+                    }}
                     className={`cursor-pointer rounded-full border px-3.5 py-1.5 font-mono text-xs transition ${
                       photoFilter === key
-                        ? "border-[var(--color-accent-primary)] bg-[var(--color-accent-primary)]/15 text-[var(--color-accent-primary)]"
+                        ? key === "trashed"
+                          ? "border-red-500/60 bg-red-500/15 text-red-300"
+                          : "border-[var(--color-accent-primary)] bg-[var(--color-accent-primary)]/15 text-[var(--color-accent-primary)]"
                         : "border-[var(--color-border-subtle)] bg-[var(--color-bg-surface)] text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)]"
                     }`}
                   >
@@ -1244,7 +1345,7 @@ export default function AdminPage() {
               </div>
 
               <div className="flex flex-wrap items-center gap-2">
-                {counts.archived > 0 && (
+                {photoFilter !== "trashed" && counts.archived > 0 && (
                   <button
                     type="button"
                     onClick={openCurationForArchived}
@@ -1252,6 +1353,26 @@ export default function AdminPage() {
                   >
                     <Sparkles className="h-3.5 w-3.5" />
                     <span>Selecionar Melhores ({counts.archived})</span>
+                  </button>
+                )}
+
+                {photoFilter === "trashed" && counts.trashed > 0 && (
+                  <button
+                    type="button"
+                    disabled={bulkBusy}
+                    onClick={() => void handleEmptyTrash()}
+                    className={`flex cursor-pointer items-center gap-1.5 rounded-lg border px-3.5 py-2 text-xs font-medium transition disabled:opacity-50 ${
+                      confirmEmptyTrash
+                        ? "border-red-500 bg-red-600 text-white hover:bg-red-500"
+                        : "border-red-500/30 bg-red-500/10 text-red-400 hover:bg-red-500/20"
+                    }`}
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                    <span>
+                      {confirmEmptyTrash
+                        ? `Confirmar esvaziar (${counts.trashed})?`
+                        : `Esvaziar Lixeira (${counts.trashed})`}
+                    </span>
                   </button>
                 )}
 
@@ -1284,6 +1405,16 @@ export default function AdminPage() {
               </div>
             </div>
 
+            {photoFilter === "trashed" && (
+              <div className="rounded-xl border border-red-500/25 bg-red-500/5 px-4 py-3 text-xs text-[var(--color-text-secondary)]">
+                Fotos na lixeira ficam ocultas do portfólio e são{" "}
+                <strong className="text-[var(--color-text-primary)]">
+                  excluídas permanentemente do banco e do R2 após 30 dias
+                </strong>
+                . Você pode restaurá-las a qualquer momento antes do prazo.
+              </div>
+            )}
+
             {(selectionMode || selectedPhotoIds.length > 0) && (
               <div className="sticky top-3 z-20 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--color-accent-primary)]/50 bg-[var(--color-bg-elevated)]/95 px-4 py-3 shadow-lg backdrop-blur">
                 <div className="flex flex-wrap items-center gap-3 text-xs">
@@ -1314,58 +1445,88 @@ export default function AdminPage() {
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2">
-                  <button
-                    type="button"
-                    disabled={bulkBusy || selectedPhotoIds.length === 0}
-                    onClick={() => void handleBulkAction("publish")}
-                    className="flex cursor-pointer items-center gap-1.5 rounded-lg bg-emerald-500 px-3 py-1.5 text-xs font-semibold text-black transition hover:bg-emerald-400 disabled:opacity-40"
-                  >
-                    <Check className="h-3.5 w-3.5" />
-                    <span>Publicar</span>
-                  </button>
-                  <button
-                    type="button"
-                    disabled={bulkBusy || selectedPhotoIds.length === 0}
-                    onClick={() => void handleBulkAction("archive")}
-                    className="flex cursor-pointer items-center gap-1.5 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-1.5 text-xs text-amber-300 transition hover:bg-amber-500/20 disabled:opacity-40"
-                  >
-                    <Archive className="h-3.5 w-3.5" />
-                    <span>Arquivar</span>
-                  </button>
-                  <button
-                    type="button"
-                    disabled={bulkBusy || selectedPhotoIds.length === 0}
-                    onClick={() => void handleBulkAction("delete")}
-                    className={`flex cursor-pointer items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-medium transition disabled:opacity-40 ${
-                      confirmBulkDelete
-                        ? "border-red-500 bg-red-600 text-white hover:bg-red-500"
-                        : "border-red-500/30 bg-red-500/10 text-red-400 hover:bg-red-500/20"
-                    }`}
-                  >
-                    <Trash2 className="h-3.5 w-3.5" />
-                    <span>
-                      {confirmBulkDelete
-                        ? `Confirmar exclusão (${selectedPhotoIds.length})?`
-                        : "Excluir"}
-                    </span>
-                  </button>
+                  {photoFilter === "trashed" ? (
+                    <>
+                      <button
+                        type="button"
+                        disabled={bulkBusy || selectedPhotoIds.length === 0}
+                        onClick={() => void handleBulkAction("restore")}
+                        className="flex cursor-pointer items-center gap-1.5 rounded-lg bg-emerald-500 px-3 py-1.5 text-xs font-semibold text-black transition hover:bg-emerald-400 disabled:opacity-40"
+                      >
+                        <RotateCcw className="h-3.5 w-3.5" />
+                        <span>Restaurar</span>
+                      </button>
+                      <button
+                        type="button"
+                        disabled={bulkBusy || selectedPhotoIds.length === 0}
+                        onClick={() =>
+                          void handleBulkAction("permanent_delete")
+                        }
+                        className={`flex cursor-pointer items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-medium transition disabled:opacity-40 ${
+                          confirmBulkDelete
+                            ? "border-red-500 bg-red-600 text-white hover:bg-red-500"
+                            : "border-red-500/30 bg-red-500/10 text-red-400 hover:bg-red-500/20"
+                        }`}
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                        <span>
+                          {confirmBulkDelete
+                            ? `Confirmar exclusão definitiva (${selectedPhotoIds.length})?`
+                            : "Excluir de vez"}
+                        </span>
+                      </button>
+                    </>
+                  ) : (
+                    <>
+                      <button
+                        type="button"
+                        disabled={bulkBusy || selectedPhotoIds.length === 0}
+                        onClick={() => void handleBulkAction("publish")}
+                        className="flex cursor-pointer items-center gap-1.5 rounded-lg bg-emerald-500 px-3 py-1.5 text-xs font-semibold text-black transition hover:bg-emerald-400 disabled:opacity-40"
+                      >
+                        <Check className="h-3.5 w-3.5" />
+                        <span>Publicar</span>
+                      </button>
+                      <button
+                        type="button"
+                        disabled={bulkBusy || selectedPhotoIds.length === 0}
+                        onClick={() => void handleBulkAction("archive")}
+                        className="flex cursor-pointer items-center gap-1.5 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-1.5 text-xs text-amber-300 transition hover:bg-amber-500/20 disabled:opacity-40"
+                      >
+                        <Archive className="h-3.5 w-3.5" />
+                        <span>Arquivar</span>
+                      </button>
+                      <button
+                        type="button"
+                        disabled={bulkBusy || selectedPhotoIds.length === 0}
+                        onClick={() => void handleBulkAction("delete")}
+                        className="flex cursor-pointer items-center gap-1.5 rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-1.5 text-xs font-medium text-red-400 transition hover:bg-red-500/20 disabled:opacity-40"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                        <span>Mover p/ Lixeira</span>
+                      </button>
+                    </>
+                  )}
                 </div>
               </div>
             )}
 
             {filteredPhotos.length === 0 ? (
               <div className="rounded-xl border border-dashed border-[var(--color-border-subtle)] bg-[var(--color-bg-surface)] p-12 text-center text-sm text-[var(--color-text-secondary)]">
-                {photoFilter === "archived"
-                  ? "Nenhuma fotografia arquivada."
-                  : photoFilter === "ready"
-                    ? "Nenhuma fotografia publicada no momento."
-                    : "Nenhuma fotografia no acervo ainda."}
+                {photoFilter === "trashed"
+                  ? "A lixeira está vazia."
+                  : photoFilter === "archived"
+                    ? "Nenhuma fotografia arquivada."
+                    : photoFilter === "ready"
+                      ? "Nenhuma fotografia publicada no momento."
+                      : "Nenhuma fotografia no acervo ainda."}
               </div>
             ) : (
               <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
                 {filteredPhotos.map((photo, photoIdx) => {
                   const badge = statusBadge(photo.status);
                   const isArchived = photo.status === "ARCHIVED";
+                  const isTrashed = photo.status === "TRASHED";
                   const isSelected = selectedPhotoIds.includes(photo.id);
                   const isConfirmingDelete = confirmDeleteId === photo.id;
                   return (
@@ -1375,7 +1536,7 @@ export default function AdminPage() {
                         isSelected
                           ? "border-[var(--color-accent-primary)] bg-[var(--color-bg-elevated)]"
                           : "border-[var(--color-border-subtle)] bg-[var(--color-bg-surface)]"
-                      } ${isArchived && !isSelected ? "opacity-80" : ""}`}
+                      } ${(isArchived || isTrashed) && !isSelected ? "opacity-80" : ""}`}
                     >
                       <div
                         className="relative h-28 w-28 shrink-0 overflow-hidden rounded-lg border border-[var(--color-border-subtle)]"
@@ -1392,11 +1553,13 @@ export default function AdminPage() {
                               openLightboxWithList(
                                 filteredPhotos,
                                 photoIdx,
-                                photoFilter === "archived"
-                                  ? "Triagem · Fotos Arquivadas"
-                                  : photoFilter === "ready"
-                                    ? "Fotos Publicadas"
-                                    : "Visualizar Fotografias",
+                                photoFilter === "trashed"
+                                  ? "Lixeira · Recuperar ou Excluir"
+                                  : photoFilter === "archived"
+                                    ? "Triagem · Fotos Arquivadas"
+                                    : photoFilter === "ready"
+                                      ? "Fotos Publicadas"
+                                      : "Visualizar Fotografias",
                                 photoFilter === "archived"
                               );
                             }
@@ -1413,7 +1576,7 @@ export default function AdminPage() {
                               src={photo.previewUrl}
                               alt={photo.title}
                               className={`h-full w-full object-cover transition duration-200 group-hover:scale-105 ${
-                                isArchived ? "grayscale-[35%]" : ""
+                                isArchived || isTrashed ? "grayscale-[45%]" : ""
                               }`}
                             />
                           )}
@@ -1456,17 +1619,22 @@ export default function AdminPage() {
                                 ? `${photo.width}×${photo.height}`
                                 : "—"}{" "}
                               · {formatMb(photo.fileSizeBytes)}
-                              {photo.luminance !== null
-                                ? ` · L ${photo.luminance.toFixed(2)}`
-                                : ""}
-                              {` · ${photo.downloadCount} dl`}
+                              {isTrashed
+                                ? ` · exclui em ${formatDaysLeft(photo.trashExpiresAt)}`
+                                : photo.luminance !== null
+                                  ? ` · L ${photo.luminance.toFixed(2)} · ${photo.downloadCount} dl`
+                                  : ` · ${photo.downloadCount} dl`}
                             </p>
                           </div>
 
                           <span
                             className={`shrink-0 rounded-full border px-2 py-0.5 font-mono text-[10px] ${badge.cls}`}
                           >
-                            {isArchived ? "ARQUIVADA" : photo.status}
+                            {isTrashed
+                              ? `LIXEIRA · ${formatDaysLeft(photo.trashExpiresAt)}`
+                              : isArchived
+                                ? "ARQUIVADA"
+                                : photo.status}
                           </span>
                         </div>
 
@@ -1490,7 +1658,9 @@ export default function AdminPage() {
                               openLightboxWithList(
                                 filteredPhotos,
                                 photoIdx,
-                                "Visualizar Fotografia",
+                                isTrashed
+                                  ? "Lixeira · Recuperar ou Excluir"
+                                  : "Visualizar Fotografia",
                                 false
                               )
                             }
@@ -1501,47 +1671,63 @@ export default function AdminPage() {
                             <span>Ampliar</span>
                           </button>
 
-                          {(photo.status === "READY" || isArchived) && (
+                          {isTrashed ? (
                             <button
                               type="button"
                               disabled={togglingArchiveId === photo.id}
-                              onClick={() => void handleToggleArchive(photo)}
-                              className={`flex cursor-pointer items-center gap-1 rounded-md border px-2.5 py-1 text-xs transition disabled:opacity-50 ${
-                                isArchived
-                                  ? "border-emerald-500/40 bg-emerald-500/15 font-medium text-emerald-300 hover:bg-emerald-500/25"
-                                  : "border-[var(--color-border-subtle)] text-[var(--color-text-secondary)] hover:border-amber-500/40 hover:text-amber-300"
-                              }`}
+                              onClick={() =>
+                                void handleRestoreFromTrash(photo.id)
+                              }
+                              className="flex cursor-pointer items-center gap-1 rounded-md border border-emerald-500/40 bg-emerald-500/15 px-2.5 py-1 text-xs font-medium text-emerald-300 transition hover:bg-emerald-500/25 disabled:opacity-50"
                             >
-                              {isArchived ? (
-                                <>
-                                  <ArchiveRestore className="h-3 w-3" />
-                                  <span>Publicar</span>
-                                </>
-                              ) : (
-                                <>
-                                  <Archive className="h-3 w-3" />
-                                  <span>Arquivar</span>
-                                </>
-                              )}
+                              <RotateCcw className="h-3 w-3" />
+                              <span>Restaurar</span>
                             </button>
-                          )}
+                          ) : (
+                            <>
+                              {(photo.status === "READY" || isArchived) && (
+                                <button
+                                  type="button"
+                                  disabled={togglingArchiveId === photo.id}
+                                  onClick={() => void handleToggleArchive(photo)}
+                                  className={`flex cursor-pointer items-center gap-1 rounded-md border px-2.5 py-1 text-xs transition disabled:opacity-50 ${
+                                    isArchived
+                                      ? "border-emerald-500/40 bg-emerald-500/15 font-medium text-emerald-300 hover:bg-emerald-500/25"
+                                      : "border-[var(--color-border-subtle)] text-[var(--color-text-secondary)] hover:border-amber-500/40 hover:text-amber-300"
+                                  }`}
+                                >
+                                  {isArchived ? (
+                                    <>
+                                      <ArchiveRestore className="h-3 w-3" />
+                                      <span>Publicar</span>
+                                    </>
+                                  ) : (
+                                    <>
+                                      <Archive className="h-3 w-3" />
+                                      <span>Arquivar</span>
+                                    </>
+                                  )}
+                                </button>
+                              )}
 
-                          <button
-                            type="button"
-                            onClick={() => openEditor(photo)}
-                            className="flex cursor-pointer items-center gap-1 rounded-md border border-[var(--color-border-subtle)] px-2.5 py-1 text-xs text-[var(--color-text-secondary)] hover:border-[var(--color-accent-primary)] hover:text-[var(--color-text-primary)]"
-                          >
-                            <Pencil className="h-3 w-3" />
-                            <span>Editar</span>
-                          </button>
+                              <button
+                                type="button"
+                                onClick={() => openEditor(photo)}
+                                className="flex cursor-pointer items-center gap-1 rounded-md border border-[var(--color-border-subtle)] px-2.5 py-1 text-xs text-[var(--color-text-secondary)] hover:border-[var(--color-accent-primary)] hover:text-[var(--color-text-primary)]"
+                              >
+                                <Pencil className="h-3 w-3" />
+                                <span>Editar</span>
+                              </button>
 
-                          {photo.status === "READY" && (
-                            <Link
-                              href={`/foto/${photo.slug}`}
-                              className="rounded-md border border-[var(--color-border-subtle)] px-2.5 py-1 text-xs text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)]"
-                            >
-                              Abrir
-                            </Link>
+                              {photo.status === "READY" && (
+                                <Link
+                                  href={`/foto/${photo.slug}`}
+                                  className="rounded-md border border-[var(--color-border-subtle)] px-2.5 py-1 text-xs text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)]"
+                                >
+                                  Abrir
+                                </Link>
+                              )}
+                            </>
                           )}
 
                           <button
@@ -1553,10 +1739,19 @@ export default function AdminPage() {
                                 ? "border-red-500 bg-red-600 font-medium text-white hover:bg-red-500"
                                 : "border-[var(--color-border-subtle)] text-[var(--color-text-muted)] hover:border-red-500/40 hover:text-red-400"
                             }`}
+                            title={
+                              isTrashed
+                                ? "Excluir permanentemente do banco e R2"
+                                : "Mover para a Lixeira (guardada por 30 dias)"
+                            }
                           >
                             <Trash2 className="h-3 w-3" />
                             <span>
-                              {isConfirmingDelete ? "Confirmar?" : "Excluir"}
+                              {isTrashed
+                                ? isConfirmingDelete
+                                  ? "Confirmar?"
+                                  : "Excluir de vez"
+                                : "Lixeira"}
                             </span>
                           </button>
                         </div>
@@ -1970,8 +2165,11 @@ export default function AdminPage() {
           onToggleArchive={async (p) => {
             await handleToggleArchive(p);
           }}
-          onDelete={async (p) => {
-            await executeDeletePhoto(p.id);
+          onRestore={async (p) => {
+            await handleRestoreFromTrash(p.id);
+          }}
+          onDelete={async (p, permanent) => {
+            await executeDeletePhoto(p.id, permanent);
           }}
           onEdit={(p) => {
             const full = photos.find((item) => item.id === p.id);

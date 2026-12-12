@@ -37,7 +37,7 @@ export async function POST(req: Request) {
         perceptualHash: photos.perceptualHash,
       })
       .from(photos)
-      .where(inArray(photos.status, ["READY", "ARCHIVED"]));
+      .where(inArray(photos.status, ["READY", "ARCHIVED", "TRASHED"]));
 
     const byContentHash = new Map<
       string,
