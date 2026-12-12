@@ -15,6 +15,7 @@ import {
   Shuffle,
 } from "lucide-react";
 import type { PublicAlbum, PublicPhoto } from "@/lib/photos";
+import { trackEvent } from "@/lib/track";
 
 interface AlbumSlideshowViewerProps {
   album: PublicAlbum;
@@ -68,6 +69,18 @@ export function AlbumSlideshowViewer({
   const [hudVisible, setHudVisible] = useState(true);
   const [isNativeFullscreen, setIsNativeFullscreen] = useState(false);
   const [copied, setCopied] = useState(false);
+  const trackedSlideshowRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (trackedSlideshowRef.current === album.id) return;
+    trackedSlideshowRef.current = album.id;
+    trackEvent({
+      eventType: "album_slideshow",
+      path: `/albuns/${album.slug}/tela-cheia`,
+      albumId: album.id,
+      label: album.title,
+    });
+  }, [album.id, album.slug, album.title]);
   const [progress, setProgress] = useState(0);
 
   const currentPhoto = deck[index];

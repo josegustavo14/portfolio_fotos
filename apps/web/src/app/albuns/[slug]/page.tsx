@@ -3,6 +3,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { AlbumDownloadButton } from "@/components/AlbumDownloadButton";
 import { AlbumFullscreenActions } from "@/components/AlbumFullscreenActions";
+import { AlbumViewTracker } from "@/components/AnalyticsTracker";
 import { Header } from "@/components/Header";
 import { PhotoFeedItem } from "@/components/PhotoFeedItem";
 import { PhotoImage } from "@/components/PhotoImage";
@@ -65,6 +66,11 @@ export default async function AlbumDetailPage({
 
   return (
     <div className="min-h-screen bg-[var(--color-bg-canvas)]">
+      <AlbumViewTracker
+        albumId={album.id}
+        slug={album.slug}
+        title={album.title}
+      />
       <Header />
 
       <main className="mx-auto max-w-[1440px] space-y-8 px-4 pt-8 pb-28 sm:px-6 md:space-y-10 md:px-16 md:py-12">

@@ -8,6 +8,7 @@ import { usePortfolioTheme } from "./ThemeProvider";
 import { PhotoFeedItem } from "./PhotoFeedItem";
 import { PhotoImage } from "./PhotoImage";
 import type { PublicPhoto } from "@/lib/photos";
+import { trackEvent } from "@/lib/track";
 
 interface GalleryClientProps {
   initialPhotos: PublicPhoto[];
@@ -44,6 +45,11 @@ export function GalleryClient({ initialPhotos }: GalleryClientProps) {
           photos: PublicPhoto[];
         };
         setSearchResults(data.photos);
+        trackEvent({
+          eventType: "search",
+          path: "/galeria",
+          label: trimmed,
+        });
       } catch (err) {
         if ((err as { name?: string }).name !== "AbortError") {
           setSearchResults(null);
@@ -185,9 +191,15 @@ export function GalleryClient({ initialPhotos }: GalleryClientProps) {
 
           <select
             value={sortMode}
-            onChange={(e) =>
-              setSortMode(e.target.value as "chromatic" | "recent")
-            }
+            onChange={(e) => {
+              const next = e.target.value as "chromatic" | "recent";
+              setSortMode(next);
+              trackEvent({
+                eventType: "filter",
+                path: "/galeria",
+                label: `ordem:${next}`,
+              });
+            }}
             aria-label="Ordenação da galeria"
             className="rounded-lg border border-[var(--color-border-subtle)] bg-[var(--color-bg-elevated)] px-3.5 py-2.5 font-mono text-xs text-[var(--color-text-secondary)] focus:border-[var(--color-accent-primary)] focus:outline-none md:px-4"
           >
@@ -216,7 +228,14 @@ export function GalleryClient({ initialPhotos }: GalleryClientProps) {
             <button
               key={sw.hex}
               type="button"
-              onClick={() => setSelectedHex(sw.hex)}
+              onClick={() => {
+                setSelectedHex(sw.hex);
+                trackEvent({
+                  eventType: "filter",
+                  path: "/galeria",
+                  label: `cor:${sw.hex}`,
+                });
+              }}
               className={`flex shrink-0 cursor-pointer items-center gap-2 rounded-full border px-3 py-1.5 font-mono text-xs transition active:scale-95 md:py-1 ${
                 selectedHex === sw.hex
                   ? "border-[var(--color-accent-primary)] bg-[var(--color-bg-elevated)] text-[var(--color-text-primary)]"

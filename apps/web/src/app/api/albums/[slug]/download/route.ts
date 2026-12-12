@@ -8,6 +8,7 @@ import {
   photos,
 } from "@portfolio/db";
 import { DownloadVariantSchema } from "@portfolio/shared";
+import { recordAnalyticsEvent } from "@/lib/analytics";
 
 export async function GET(
   req: Request,
@@ -69,15 +70,23 @@ export async function GET(
   );
 
   if (files.length > 0) {
-    await db
-      .update(photos)
-      .set({ downloadCount: sql`${photos.downloadCount} + 1` })
-      .where(
-        inArray(
-          photos.id,
-          files.map((f) => f.id)
-        )
-      );
+    await Promise.all([
+      db
+        .update(photos)
+        .set({ downloadCount: sql`${photos.downloadCount} + 1` })
+        .where(
+          inArray(
+            photos.id,
+            files.map((f) => f.id)
+          )
+        ),
+      recordAnalyticsEvent(req, {
+        eventType: "album_download",
+        path: `/albuns/${album.slug}`,
+        albumId: album.id,
+        label: variant,
+      }),
+    ]);
   }
 
   return NextResponse.json({

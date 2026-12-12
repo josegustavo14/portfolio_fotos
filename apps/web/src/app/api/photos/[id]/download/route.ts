@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { eq, sql } from "drizzle-orm";
 import { db, photos, getPresignedDownloadUrl } from "@portfolio/db";
 import { DownloadVariantSchema } from "@portfolio/shared";
+import { recordAnalyticsEvent } from "@/lib/analytics";
 
 const UUID_REGEX =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -46,10 +47,18 @@ export async function GET(
   const filename = `jose-alencar-${photo.slug}-${parsedVariant.data}.jpg`;
   const signedUrl = await getPresignedDownloadUrl(key, filename);
 
-  await db
-    .update(photos)
-    .set({ downloadCount: sql`${photos.downloadCount} + 1` })
-    .where(eq(photos.id, photo.id));
+  await Promise.all([
+    db
+      .update(photos)
+      .set({ downloadCount: sql`${photos.downloadCount} + 1` })
+      .where(eq(photos.id, photo.id)),
+    recordAnalyticsEvent(req, {
+      eventType: "photo_download",
+      path: `/foto/${photo.slug}`,
+      photoId: photo.id,
+      label: parsedVariant.data,
+    }),
+  ]);
 
   return NextResponse.redirect(signedUrl);
 }

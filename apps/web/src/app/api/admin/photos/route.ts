@@ -1,8 +1,9 @@
 import { NextResponse } from "next/server";
-import { desc, eq } from "drizzle-orm";
+import { desc, eq, inArray, sql } from "drizzle-orm";
 import {
   albums,
   albumPhotos,
+  analyticsEvents,
   db,
   getPublicAssetUrl,
   photos,
@@ -22,7 +23,7 @@ export async function GET(req: Request) {
     // Automatically purge TRASHED photos older than 30 days
     await purgeExpiredTrashedPhotos();
 
-    const [photoRows, linkRows] = await Promise.all([
+    const [photoRows, linkRows, viewRows] = await Promise.all([
       db.select().from(photos).orderBy(desc(photos.createdAt)),
       db
         .select({
@@ -32,7 +33,23 @@ export async function GET(req: Request) {
         })
         .from(albumPhotos)
         .innerJoin(albums, eq(albumPhotos.albumId, albums.id)),
+      db
+        .select({
+          photoId: analyticsEvents.photoId,
+          views: sql<number>`count(*)::int`,
+        })
+        .from(analyticsEvents)
+        .where(
+          inArray(analyticsEvents.eventType, ["photo_view", "photo_fullscreen"])
+        )
+        .groupBy(analyticsEvents.photoId)
+        .catch(() => [] as { photoId: string | null; views: number }[]),
     ]);
+
+    const viewsByPhoto = new Map<string, number>();
+    for (const vr of viewRows) {
+      if (vr.photoId) viewsByPhoto.set(vr.photoId, vr.views);
+    }
 
     const linksByPhoto = new Map<string, { id: string; title: string }[]>();
     for (const link of linkRows) {
@@ -79,6 +96,7 @@ export async function GET(req: Request) {
         aiCaption: row.aiCaption,
         aiTags: row.aiTags ?? [],
         downloadCount: row.downloadCount,
+        viewCount: viewsByPhoto.get(row.id) ?? 0,
         previewUrl: row.r2Variants?.avif640
           ? getPublicAssetUrl(row.r2Variants.avif640)
           : row.r2Variants?.webp640

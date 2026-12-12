@@ -27,6 +27,7 @@ import {
 } from "@/lib/browser-image-pipeline";
 import { CameraSyncPanel } from "@/components/CameraSyncPanel";
 import { CameraSyncLiveBanner } from "@/components/CameraSyncLiveBanner";
+import { AnalyticsPanel } from "@/components/AnalyticsPanel";
 import {
   AdminPhotoLightbox,
   type AdminLightboxPhoto,
@@ -46,6 +47,7 @@ interface AdminPhoto {
   aiCaption: string | null;
   aiTags: string[];
   downloadCount: number;
+  viewCount?: number;
   previewUrl: string | null;
   largePreviewUrl: string | null;
   exif: ExifData | null;
@@ -88,7 +90,7 @@ interface ActiveUpload {
   error?: string;
 }
 
-type AdminTab = "upload" | "photos" | "albums" | "camera";
+type AdminTab = "upload" | "photos" | "albums" | "analytics" | "camera";
 
 function formatMb(bytes: number | null): string {
   if (!bytes) return "—";
@@ -935,6 +937,7 @@ export default function AdminPage() {
                 ],
                 ["photos", `⊞ Todas as Fotos (${counts.total})`],
                 ["albums", `◫ Álbuns & Séries (${albums.length})`],
+                ["analytics", "◔ Analytics"],
                 ["camera", "⎋ Auto-Sync Mac"],
               ] as const
             ).map(([key, label]) => (
@@ -989,7 +992,9 @@ export default function AdminPage() {
                   ? "Curadoria & Metadados"
                   : tab === "albums"
                     ? "Coleções Narrativas"
-                    : "Agente Nativo · USB PTP"}
+                    : tab === "analytics"
+                      ? "Audiência & Engajamento"
+                      : "Agente Nativo · USB PTP"}
             </p>
             <h1 className="mt-1 font-serif text-4xl text-[var(--color-text-primary)]">
               {tab === "upload"
@@ -998,7 +1003,9 @@ export default function AdminPage() {
                   ? "Todas as Fotografias"
                   : tab === "albums"
                     ? "Álbuns & Séries"
-                    : "Auto-Sync da Câmera"}
+                    : tab === "analytics"
+                      ? "Analytics do Portfólio"
+                      : "Auto-Sync da Câmera"}
             </h1>
           </div>
 
@@ -1022,13 +1029,15 @@ export default function AdminPage() {
 
         {/* Mobile Tab Switcher + Logout */}
         <div className="flex items-center justify-between gap-2 md:hidden">
-          <div className="flex flex-1 gap-1.5">
-            {(["upload", "photos", "albums", "camera"] as const).map((t) => (
+          <div className="flex flex-1 gap-1.5 overflow-x-auto">
+            {(
+              ["upload", "photos", "albums", "analytics", "camera"] as const
+            ).map((t) => (
               <button
                 key={t}
                 type="button"
                 onClick={() => setTab(t)}
-                className={`flex-1 rounded-lg border px-2.5 py-2 text-xs font-medium transition active:scale-95 ${
+                className={`shrink-0 flex-1 rounded-lg border px-2.5 py-2 text-xs font-medium transition active:scale-95 ${
                   tab === t
                     ? "border-[var(--color-accent-primary)] bg-[var(--color-bg-elevated)] text-[var(--color-text-primary)]"
                     : "border-[var(--color-border-subtle)] text-[var(--color-text-secondary)]"
@@ -1040,7 +1049,9 @@ export default function AdminPage() {
                     ? `Fotos (${counts.total})`
                     : t === "albums"
                       ? `Álbuns (${albums.length})`
-                      : "Câmera"}
+                      : t === "analytics"
+                        ? "Analytics"
+                        : "Câmera"}
               </button>
             ))}
           </div>
@@ -1621,9 +1632,7 @@ export default function AdminPage() {
                               · {formatMb(photo.fileSizeBytes)}
                               {isTrashed
                                 ? ` · exclui em ${formatDaysLeft(photo.trashExpiresAt)}`
-                                : photo.luminance !== null
-                                  ? ` · L ${photo.luminance.toFixed(2)} · ${photo.downloadCount} dl`
-                                  : ` · ${photo.downloadCount} dl`}
+                                : ` · ${photo.viewCount ?? 0} views · ${photo.downloadCount} dl`}
                             </p>
                           </div>
 
@@ -1905,6 +1914,8 @@ export default function AdminPage() {
             </div>
           </section>
         )}
+
+        {tab === "analytics" && <AnalyticsPanel />}
 
         {tab === "camera" && <CameraSyncPanel />}
       </main>

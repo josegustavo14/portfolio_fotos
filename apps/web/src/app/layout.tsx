@@ -7,6 +7,7 @@ import {
 import "./globals.css";
 import { ServiceWorkerRegister } from "@/components/ServiceWorkerRegister";
 import { ThemeProvider } from "@/components/ThemeProvider";
+import { AnalyticsTracker } from "@/components/AnalyticsTracker";
 
 export const viewport: Viewport = {
   width: "device-width",
@@ -75,6 +76,7 @@ export default function RootLayout({
       </head>
       <body className="min-h-screen antialiased selection:bg-[var(--color-accent-primary)] selection:text-black">
         <ServiceWorkerRegister />
+        <AnalyticsTracker />
         <ThemeProvider>{children}</ThemeProvider>
       </body>
     </html>

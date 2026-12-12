@@ -120,6 +120,41 @@ export const adminConfig = pgTable("admin_config", {
     .defaultNow(),
 });
 
+export const analyticsEvents = pgTable(
+  "analytics_events",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    eventType: text("event_type").notNull(),
+    path: text("path").notNull(),
+    photoId: uuid("photo_id").references(() => photos.id, {
+      onDelete: "set null",
+    }),
+    albumId: uuid("album_id").references(() => albums.id, {
+      onDelete: "set null",
+    }),
+    label: text("label"),
+    referrer: text("referrer"),
+    country: text("country"),
+    region: text("region"),
+    city: text("city"),
+    device: text("device"),
+    visitorHash: text("visitor_hash"),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    index("analytics_events_created_at_idx").on(table.createdAt),
+    index("analytics_events_type_created_idx").on(
+      table.eventType,
+      table.createdAt
+    ),
+    index("analytics_events_photo_idx").on(table.photoId),
+    index("analytics_events_album_idx").on(table.albumId),
+  ]
+);
+
 export type PhotoRow = typeof photos.$inferSelect;
 export type NewPhotoRow = typeof photos.$inferInsert;
 export type AlbumRow = typeof albums.$inferSelect;
+export type AnalyticsEventRow = typeof analyticsEvents.$inferSelect;

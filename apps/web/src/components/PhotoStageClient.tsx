@@ -1,9 +1,10 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { Check, Link2, Maximize2 } from "lucide-react";
 import type { PublicPhoto } from "@/lib/photos";
+import { trackEvent } from "@/lib/track";
 import { FullscreenPhotoViewer } from "./FullscreenPhotoViewer";
 import { PhotoImage } from "./PhotoImage";
 
@@ -14,6 +15,18 @@ interface PhotoStageClientProps {
 export function PhotoStageClient({ photo }: PhotoStageClientProps) {
   const [open, setOpen] = useState(false);
   const [copied, setCopied] = useState(false);
+  const trackedPhotoRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (trackedPhotoRef.current === photo.id) return;
+    trackedPhotoRef.current = photo.id;
+    trackEvent({
+      eventType: "photo_view",
+      path: `/foto/${photo.slug}`,
+      photoId: photo.id,
+      label: photo.title,
+    });
+  }, [photo.id, photo.slug, photo.title]);
 
   const handleCopyFullscreenLink = async () => {
     const url = `${window.location.origin}/foto/${photo.slug}/tela-cheia`;

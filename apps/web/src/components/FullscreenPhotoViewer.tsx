@@ -11,6 +11,7 @@ import {
   Minimize2,
 } from "lucide-react";
 import type { PublicPhoto } from "@/lib/photos";
+import { trackEvent } from "@/lib/track";
 
 interface FullscreenPhotoViewerProps {
   photo: PublicPhoto;
@@ -32,6 +33,20 @@ export function FullscreenPhotoViewer({
   const [isNativeFullscreen, setIsNativeFullscreen] = useState(false);
   const [copied, setCopied] = useState(false);
   const [loaded, setLoaded] = useState(false);
+  const trackedFsRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (trackedFsRef.current === photo.id) return;
+    trackedFsRef.current = photo.id;
+    trackEvent({
+      eventType: "photo_fullscreen",
+      path: standalone
+        ? `/foto/${photo.slug}/tela-cheia`
+        : `/foto/${photo.slug}`,
+      photoId: photo.id,
+      label: photo.title,
+    });
+  }, [photo.id, photo.slug, photo.title, standalone]);
 
   const highResSrc =
     photo.urls.avif2400 ??
