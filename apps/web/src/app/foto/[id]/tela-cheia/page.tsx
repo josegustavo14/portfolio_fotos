@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { FullscreenPhotoViewer } from "@/components/FullscreenPhotoViewer";
-import { getPhotoBySlugOrId } from "@/lib/photos";
+import { buildPhotoOgImage, getPhotoBySlugOrId } from "@/lib/photos";
 
 export const dynamic = "force-dynamic";
 
@@ -13,12 +13,26 @@ export async function generateMetadata({
   const { id } = await params;
   const photo = await getPhotoBySlugOrId(id);
   if (!photo) return { title: "Fotografia — José Alencar" };
+
+  const ogImage = buildPhotoOgImage(photo);
+  const title = `${photo.title} — José Alencar`;
+  const description = photo.aiCaption ?? "Fotografia autoral de José Alencar";
+
   return {
-    title: `${photo.title} — José Alencar`,
-    description: photo.aiCaption ?? `Fotografia autoral de José Alencar`,
+    title,
+    description,
     openGraph: {
-      title: `${photo.title} — José Alencar`,
-      images: photo.urls.webp1280 ? [photo.urls.webp1280] : undefined,
+      title,
+      description,
+      type: "article",
+      url: `/foto/${photo.slug}/tela-cheia`,
+      images: ogImage ? [ogImage] : undefined,
+    },
+    twitter: {
+      card: "summary_large_image",
+      title,
+      description,
+      images: ogImage ? [ogImage.url] : undefined,
     },
   };
 }

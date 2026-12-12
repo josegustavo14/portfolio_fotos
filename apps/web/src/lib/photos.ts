@@ -44,6 +44,7 @@ export interface PublicPhoto {
     webp960: string | null;
     webp1280: string | null;
     webp2400: string | null;
+    ogJpeg: string | null;
   };
   albums: { id: string; slug: string; title: string }[];
 }
@@ -104,8 +105,47 @@ export function mapPhotoRowToPublic(
       webp960: v?.webp960 ? getPublicAssetUrl(v.webp960) : null,
       webp1280: v?.webp1280 ? getPublicAssetUrl(v.webp1280) : null,
       webp2400: v?.webp2400 ? getPublicAssetUrl(v.webp2400) : null,
+      ogJpeg: row.r2DownloadWebKey
+        ? getPublicAssetUrl(row.r2DownloadWebKey)
+        : v?.webp1280
+          ? getPublicAssetUrl(v.webp1280)
+          : v?.webp960
+            ? getPublicAssetUrl(v.webp960)
+            : null,
     },
     albums: linkedAlbums,
+  };
+}
+
+/**
+ * Builds an Open Graph image descriptor using JPEG (WhatsApp/iMessage/Telegram safe)
+ * with accurate dimensions scaled to the 1920px web JPEG bounding box.
+ */
+export function buildPhotoOgImage(
+  photo: PublicPhoto | null | undefined,
+  alt?: string
+): {
+  url: string;
+  width: number;
+  height: number;
+  alt: string;
+  type?: string;
+} | null {
+  if (!photo) return null;
+  const url = photo.urls.ogJpeg ?? photo.urls.webp1280 ?? photo.urls.webp960;
+  if (!url) return null;
+
+  const srcW = photo.width > 0 ? photo.width : 1600;
+  const srcH = photo.height > 0 ? photo.height : 1200;
+  const longest = Math.max(srcW, srcH);
+  const scale = longest > 1920 ? 1920 / longest : 1;
+
+  return {
+    url,
+    width: Math.max(1, Math.round(srcW * scale)),
+    height: Math.max(1, Math.round(srcH * scale)),
+    alt: alt ?? photo.title,
+    type: url.toLowerCase().endsWith(".jpg") ? "image/jpeg" : undefined,
   };
 }
 

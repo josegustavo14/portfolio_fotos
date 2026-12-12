@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { AlbumDownloadButton } from "@/components/AlbumDownloadButton";
@@ -5,9 +6,48 @@ import { AlbumFullscreenActions } from "@/components/AlbumFullscreenActions";
 import { Header } from "@/components/Header";
 import { PhotoFeedItem } from "@/components/PhotoFeedItem";
 import { PhotoImage } from "@/components/PhotoImage";
-import { getAlbumBySlug } from "@/lib/photos";
+import { buildPhotoOgImage, getAlbumBySlug } from "@/lib/photos";
 
 export const dynamic = "force-dynamic";
+
+export async function generateMetadata({
+  params,
+}: {
+  params: Promise<{ slug: string }>;
+}): Promise<Metadata> {
+  const { slug } = await params;
+  const data = await getAlbumBySlug(slug);
+  if (!data) return { title: "Álbum — José Alencar" };
+
+  const { album, photos } = data;
+  const cover = album.coverPhoto ?? photos[0] ?? null;
+  const ogImage = buildPhotoOgImage(cover, album.title);
+  const title = `${album.title} — José Alencar`;
+  const countLabel = `${album.photoCount} ${
+    album.photoCount === 1 ? "fotografia" : "fotografias"
+  }`;
+  const description =
+    album.description ??
+    `Álbum fotográfico "${album.title}" (${countLabel}) por José Alencar.`;
+
+  return {
+    title,
+    description,
+    openGraph: {
+      title,
+      description,
+      type: "website",
+      url: `/albuns/${album.slug}`,
+      images: ogImage ? [ogImage] : undefined,
+    },
+    twitter: {
+      card: "summary_large_image",
+      title,
+      description,
+      images: ogImage ? [ogImage.url] : undefined,
+    },
+  };
+}
 
 export default async function AlbumDetailPage({
   params,

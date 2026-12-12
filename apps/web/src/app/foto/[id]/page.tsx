@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Download } from "lucide-react";
@@ -5,12 +6,45 @@ import { Header } from "@/components/Header";
 import { PhotoStageClient } from "@/components/PhotoStageClient";
 import { RgbHistogram } from "@/components/RgbHistogram";
 import {
+  buildPhotoOgImage,
   formatBytes,
   formatPtDate,
   getPhotoBySlugOrId,
 } from "@/lib/photos";
 
 export const dynamic = "force-dynamic";
+
+export async function generateMetadata({
+  params,
+}: {
+  params: Promise<{ id: string }>;
+}): Promise<Metadata> {
+  const { id } = await params;
+  const photo = await getPhotoBySlugOrId(id);
+  if (!photo) return { title: "Fotografia — José Alencar" };
+
+  const ogImage = buildPhotoOgImage(photo);
+  const title = `${photo.title} — José Alencar`;
+  const description = photo.aiCaption ?? "Fotografia autoral de José Alencar";
+
+  return {
+    title,
+    description,
+    openGraph: {
+      title,
+      description,
+      type: "article",
+      url: `/foto/${photo.slug}`,
+      images: ogImage ? [ogImage] : undefined,
+    },
+    twitter: {
+      card: "summary_large_image",
+      title,
+      description,
+      images: ogImage ? [ogImage.url] : undefined,
+    },
+  };
+}
 
 export default async function PhotoDetailPage({
   params,

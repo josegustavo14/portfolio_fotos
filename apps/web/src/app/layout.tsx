@@ -38,9 +38,20 @@ const jetbrainsMono = JetBrains_Mono({
 });
 
 export const metadata: Metadata = {
+  metadataBase: new URL(
+    process.env.NEXT_PUBLIC_SITE_URL ?? "https://oortcloud.com.br"
+  ),
   title: "José Alencar — Fotografia Autoral",
   description:
     "Portfólio fotográfico autoral de José Alencar com curadoria diária, exploração por luz & cor OKLCH, leitura EXIF e downloads em alta resolução.",
+  openGraph: {
+    siteName: "José Alencar — Fotografia Autoral",
+    locale: "pt_BR",
+    type: "website",
+  },
+  twitter: {
+    card: "summary_large_image",
+  },
 };
 
 export default function RootLayout({
