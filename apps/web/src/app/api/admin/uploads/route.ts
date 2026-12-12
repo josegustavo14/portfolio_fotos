@@ -212,7 +212,7 @@ export async function POST(req: Request) {
       await db
         .update(photos)
         .set({
-          status: "READY",
+          status: "ARCHIVED",
           width: body.width,
           height: body.height,
           fileSizeBytes: body.fileSizeBytes,
@@ -241,7 +241,7 @@ export async function POST(req: Request) {
       return NextResponse.json({
         ok: true,
         photoId: body.photoId,
-        status: "READY",
+        status: "ARCHIVED",
       });
     }
 

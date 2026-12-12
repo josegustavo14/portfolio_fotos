@@ -73,6 +73,20 @@ export async function GET(req: Request) {
             : row.r2Variants?.webp1280
               ? getPublicAssetUrl(row.r2Variants.webp1280)
               : null,
+        largePreviewUrl: row.r2Variants?.webp2400
+          ? getPublicAssetUrl(row.r2Variants.webp2400)
+          : row.r2Variants?.avif2400
+            ? getPublicAssetUrl(row.r2Variants.avif2400)
+            : row.r2Variants?.webp1280
+              ? getPublicAssetUrl(row.r2Variants.webp1280)
+              : row.r2Variants?.avif1280
+                ? getPublicAssetUrl(row.r2Variants.avif1280)
+                : row.r2Variants?.webp960
+                  ? getPublicAssetUrl(row.r2Variants.webp960)
+                  : row.r2Variants?.webp640
+                    ? getPublicAssetUrl(row.r2Variants.webp640)
+                    : null,
+        exif: row.exif ?? null,
         albums: linksByPhoto.get(row.id) ?? [],
         createdAt: row.createdAt.toISOString(),
         updatedAt: row.updatedAt.toISOString(),

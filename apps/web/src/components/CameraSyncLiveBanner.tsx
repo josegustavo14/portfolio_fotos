@@ -1,7 +1,14 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { AlertTriangle, Camera, CheckCircle2, Loader2, X } from "lucide-react";
+import {
+  AlertTriangle,
+  Camera,
+  CheckCircle2,
+  Loader2,
+  Sparkles,
+  X,
+} from "lucide-react";
 
 export interface CameraSyncLiveStatus {
   state:
@@ -52,8 +59,10 @@ function isStaleActive(status: CameraSyncLiveStatus): boolean {
 
 export function CameraSyncLiveBanner({
   onRefresh,
+  onOpenCuration,
 }: {
   onRefresh: () => void | Promise<void>;
+  onOpenCuration?: () => void;
 }) {
   const [status, setStatus] = useState<CameraSyncLiveStatus | null>(null);
   const [dismissing, setDismissing] = useState(false);
@@ -207,7 +216,7 @@ export function CameraSyncLiveBanner({
             )}
             {status.uploaded > 0 && (
               <span className="rounded border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 text-emerald-400">
-                +{status.uploaded} publicada(s)
+                +{status.uploaded} enviada(s)
               </span>
             )}
             {status.duplicates > 0 && (
@@ -226,6 +235,17 @@ export function CameraSyncLiveBanner({
               </span>
             )}
           </div>
+
+          {!active && status.state === "done" && status.uploaded > 0 && onOpenCuration && (
+            <button
+              type="button"
+              onClick={onOpenCuration}
+              className="flex cursor-pointer items-center gap-1.5 rounded-lg bg-[var(--color-accent-primary)] px-3 py-1.5 text-xs font-semibold text-black transition hover:opacity-90"
+            >
+              <Sparkles className="h-3.5 w-3.5" />
+              <span>Selecionar Melhores</span>
+            </button>
+          )}
 
           {!active && (
             <button

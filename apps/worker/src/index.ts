@@ -81,7 +81,7 @@ async function processPhoto(job: ClaimedJob) {
     await db
       .update(photos)
       .set({
-        status: "READY",
+        status: "ARCHIVED",
         width: variants.width,
         height: variants.height,
         fileSizeBytes: originalBuffer.byteLength,

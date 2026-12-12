@@ -7,23 +7,30 @@ import {
   Archive,
   ArchiveRestore,
   Check,
+  CheckSquare,
   FolderPlus,
   Images,
   LogOut,
+  Maximize2,
   Pencil,
   RefreshCw,
   RotateCcw,
+  Sparkles,
   Trash2,
   UploadCloud,
   X,
 } from "lucide-react";
-import type { PhotoStatus } from "@portfolio/shared";
+import type { ExifData, PhotoStatus } from "@portfolio/shared";
 import {
   computeFileSha256,
   processPhotoInBrowser,
 } from "@/lib/browser-image-pipeline";
 import { CameraSyncPanel } from "@/components/CameraSyncPanel";
 import { CameraSyncLiveBanner } from "@/components/CameraSyncLiveBanner";
+import {
+  AdminPhotoLightbox,
+  type AdminLightboxPhoto,
+} from "@/components/AdminPhotoLightbox";
 
 interface AdminPhoto {
   id: string;
@@ -40,6 +47,8 @@ interface AdminPhoto {
   aiTags: string[];
   downloadCount: number;
   previewUrl: string | null;
+  largePreviewUrl: string | null;
+  exif: ExifData | null;
   albums: { id: string; title: string }[];
   createdAt: string;
   updatedAt: string;
@@ -139,6 +148,21 @@ export default function AdminPage() {
   const [togglingArchiveId, setTogglingArchiveId] = useState<string | null>(
     null
   );
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [deletingPhotoId, setDeletingPhotoId] = useState<string | null>(null);
+
+  // Batch upload curation CTA + multi-select + lightbox state
+  const [lastUploadedIds, setLastUploadedIds] = useState<string[]>([]);
+  const [selectionMode, setSelectionMode] = useState(false);
+  const [selectedPhotoIds, setSelectedPhotoIds] = useState<string[]>([]);
+  const [bulkBusy, setBulkBusy] = useState(false);
+  const [confirmBulkDelete, setConfirmBulkDelete] = useState(false);
+  const [lightboxSession, setLightboxSession] = useState<{
+    photoIds: string[];
+    initialIndex: number;
+    heading: string;
+    autoAdvance: boolean;
+  } | null>(null);
   const [albums, setAlbums] = useState<AdminAlbum[]>([]);
   const [loading, setLoading] = useState(true);
   const [activeUploads, setActiveUploads] = useState<ActiveUpload[]>([]);
@@ -448,8 +472,8 @@ export default function AdminPage() {
           })
         );
 
-        // 5. Publish immediately as READY in Supabase!
-        updateUpload("Publicando no portfólio...", 95);
+        // 5. Save initially as ARCHIVED for curation before publishing publicly
+        updateUpload("Salvando para curadoria (arquivada)...", 95);
         const pubRes = await fetch("/api/admin/uploads", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -479,6 +503,9 @@ export default function AdminPage() {
           throw new Error(errBody.error ?? "Falha ao publicar foto");
         }
 
+        setLastUploadedIds((prev) =>
+          prev.includes(photoId) ? prev : [photoId, ...prev]
+        );
         setActiveUploads((prev) => prev.filter((u) => u.localId !== localId));
         await loadData();
       } catch (err) {
@@ -535,7 +562,22 @@ export default function AdminPage() {
     await loadData();
   };
 
-  const handleToggleArchive = async (photo: AdminPhoto) => {
+  // Auto-reset inline delete confirmations after 4s
+  useEffect(() => {
+    if (!confirmDeleteId) return;
+    const t = setTimeout(() => setConfirmDeleteId(null), 4000);
+    return () => clearTimeout(t);
+  }, [confirmDeleteId]);
+
+  useEffect(() => {
+    if (!confirmBulkDelete) return;
+    const t = setTimeout(() => setConfirmBulkDelete(false), 4000);
+    return () => clearTimeout(t);
+  }, [confirmBulkDelete]);
+
+  const handleToggleArchive = async (
+    photo: Pick<AdminPhoto, "id" | "status">
+  ) => {
     setTogglingArchiveId(photo.id);
     try {
       const nextArchived = photo.status !== "ARCHIVED";
@@ -552,17 +594,109 @@ export default function AdminPage() {
     }
   };
 
+  const executeDeletePhoto = async (photoId: string) => {
+    setDeletingPhotoId(photoId);
+    try {
+      await fetch(`/api/admin/photos/${photoId}`, { method: "DELETE" });
+      if (editingPhoto?.id === photoId) setEditingPhoto(null);
+      setSelectedPhotoIds((prev) => prev.filter((id) => id !== photoId));
+      setLastUploadedIds((prev) => prev.filter((id) => id !== photoId));
+      setConfirmDeleteId(null);
+      await loadData();
+    } finally {
+      setDeletingPhotoId(null);
+    }
+  };
+
   const handleDeletePhoto = async (photo: AdminPhoto) => {
-    if (
-      !window.confirm(
-        `Excluir "${photo.title}" permanentemente do banco e do storage R2?`
-      )
-    ) {
+    if (confirmDeleteId !== photo.id) {
+      setConfirmDeleteId(photo.id);
       return;
     }
-    await fetch(`/api/admin/photos/${photo.id}`, { method: "DELETE" });
-    if (editingPhoto?.id === photo.id) setEditingPhoto(null);
-    await loadData();
+    await executeDeletePhoto(photo.id);
+  };
+
+  const toggleSelectPhoto = (photoId: string) => {
+    setSelectedPhotoIds((prev) =>
+      prev.includes(photoId)
+        ? prev.filter((id) => id !== photoId)
+        : [...prev, photoId]
+    );
+  };
+
+  const handleBulkAction = async (action: "publish" | "archive" | "delete") => {
+    if (selectedPhotoIds.length === 0 || bulkBusy) return;
+    if (action === "delete" && !confirmBulkDelete) {
+      setConfirmBulkDelete(true);
+      return;
+    }
+    setBulkBusy(true);
+    try {
+      const res = await fetch("/api/admin/photos/bulk", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action, photoIds: selectedPhotoIds }),
+      });
+      if (res.ok) {
+        if (action === "delete") {
+          const deletedSet = new Set(selectedPhotoIds);
+          setLastUploadedIds((prev) => prev.filter((id) => !deletedSet.has(id)));
+        }
+        setSelectedPhotoIds([]);
+        setConfirmBulkDelete(false);
+        setSelectionMode(false);
+        await loadData();
+      }
+    } finally {
+      setBulkBusy(false);
+    }
+  };
+
+  const openLightboxWithList = (
+    list: AdminPhoto[],
+    initialIndex: number,
+    heading: string,
+    autoAdvance = false
+  ) => {
+    if (list.length === 0) return;
+    setLightboxSession({
+      photoIds: list.map((p) => p.id),
+      initialIndex,
+      heading,
+      autoAdvance,
+    });
+  };
+
+  const openCurationForArchived = () => {
+    const archivedList = photos.filter((p) => p.status === "ARCHIVED");
+    if (archivedList.length === 0) {
+      setTab("photos");
+      setPhotoFilter("archived");
+      return;
+    }
+    openLightboxWithList(
+      archivedList,
+      0,
+      "Selecionar as Melhores Fotos",
+      true
+    );
+  };
+
+  const openCurationForLastUpload = () => {
+    const byId = new Map(photos.map((p) => [p.id, p]));
+    const batch = lastUploadedIds
+      .map((id) => byId.get(id))
+      .filter((p): p is AdminPhoto => Boolean(p));
+    if (batch.length === 0) {
+      openCurationForArchived();
+      return;
+    }
+    openLightboxWithList(
+      batch,
+      0,
+      `Selecionar Melhores do Envio (${batch.length})`,
+      true
+    );
   };
 
   const handleCreateAlbum = async (e: FormEvent) => {
@@ -674,6 +808,17 @@ export default function AdminPage() {
     if (photoFilter === "archived") return p.status === "ARCHIVED";
     return true;
   });
+
+  const lightboxPhotos: AdminLightboxPhoto[] = lightboxSession
+    ? lightboxSession.photoIds
+        .map((id) => photos.find((p) => p.id === id))
+        .filter((p): p is AdminPhoto => Boolean(p))
+    : [];
+
+  const lastUploadedExistingCount = lastUploadedIds.filter((id) =>
+    photos.some((p) => p.id === id)
+  ).length;
+  const hasActiveInFlightUploads = activeUploads.some((u) => !u.error);
 
   return (
     <div className="flex min-h-screen bg-[var(--color-bg-canvas)]">
@@ -815,7 +960,10 @@ export default function AdminPage() {
           </button>
         </div>
 
-        <CameraSyncLiveBanner onRefresh={loadData} />
+        <CameraSyncLiveBanner
+          onRefresh={loadData}
+          onOpenCuration={openCurationForArchived}
+        />
 
         {tab === "upload" && (
           <>
@@ -840,9 +988,13 @@ export default function AdminPage() {
               <p className="text-lg font-medium text-[var(--color-text-primary)]">
                 Arraste arquivos JPEG ou PNG em alta resolução aqui
               </p>
-              <p className="text-sm text-[var(--color-text-secondary)]">
-                EXIF, cores, histograma RGB e versões WebP/4K são gerados
-                automaticamente no navegador e publicados direto no R2
+              <p className="max-w-xl text-sm text-[var(--color-text-secondary)]">
+                Todas as fotos entram primeiro como{" "}
+                <strong className="text-[var(--color-text-primary)]">
+                  arquivadas (ocultas)
+                </strong>{" "}
+                com o original sem compressão. Ao final do upload, clique para
+                escolher em tela cheia as melhores para publicar no portfólio.
               </p>
               <span className="font-mono text-xs text-[var(--color-accent-primary)]">
                 Selecionar arquivos do computador
@@ -852,9 +1004,83 @@ export default function AdminPage() {
                 accept="image/jpeg,image/png"
                 multiple
                 className="hidden"
-                onChange={(e) => void handleFiles(e.target.files)}
+                onChange={(e) => {
+                  void handleFiles(e.target.files);
+                  e.target.value = "";
+                }}
               />
             </label>
+
+            {lastUploadedExistingCount > 0 && !hasActiveInFlightUploads && (
+              <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-emerald-500/40 bg-emerald-500/10 p-5">
+                <div className="space-y-1">
+                  <p className="font-mono text-[11px] uppercase tracking-wider text-emerald-400">
+                    ✓ Upload concluído · Aguardando Curadoria
+                  </p>
+                  <p className="text-sm font-medium text-[var(--color-text-primary)]">
+                    {lastUploadedExistingCount} foto(s) salva(s) como arquivadas
+                    (ocultas no portfólio).
+                  </p>
+                  <p className="text-xs text-[var(--color-text-secondary)]">
+                    Abra em tela cheia para navegar com as setas, publicar só as
+                    melhores ou excluir o que não quiser manter.
+                  </p>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={openCurationForLastUpload}
+                    className="flex cursor-pointer items-center gap-2 rounded-lg bg-[var(--color-accent-primary)] px-4 py-2.5 text-xs font-semibold text-black transition hover:opacity-90"
+                  >
+                    <Sparkles className="h-4 w-4" />
+                    <span>
+                      Selecionar as Melhores Fotos ({lastUploadedExistingCount})
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setTab("photos");
+                      setPhotoFilter("archived");
+                    }}
+                    className="cursor-pointer rounded-lg border border-[var(--color-border-subtle)] bg-[var(--color-bg-surface)] px-3.5 py-2.5 text-xs text-[var(--color-text-primary)] hover:border-[var(--color-accent-primary)]"
+                  >
+                    Ver na grade
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setLastUploadedIds([])}
+                    aria-label="Dispensar aviso"
+                    className="cursor-pointer rounded-lg p-2 text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)]"
+                  >
+                    <X className="h-4 w-4" />
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {lastUploadedExistingCount === 0 &&
+              counts.archived > 0 &&
+              !hasActiveInFlightUploads && (
+                <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--color-border-subtle)] bg-[var(--color-bg-surface)] px-5 py-4">
+                  <p className="text-xs text-[var(--color-text-secondary)]">
+                    Você tem{" "}
+                    <strong className="text-[var(--color-text-primary)]">
+                      {counts.archived} foto(s) arquivada(s)
+                    </strong>{" "}
+                    aguardando seleção.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={openCurationForArchived}
+                    className="flex cursor-pointer items-center gap-1.5 rounded-lg border border-[var(--color-accent-primary)]/50 bg-[var(--color-accent-primary)]/10 px-3.5 py-2 text-xs font-medium text-[var(--color-accent-primary)] transition hover:bg-[var(--color-accent-primary)]/20"
+                  >
+                    <Sparkles className="h-3.5 w-3.5" />
+                    <span>Selecionar Melhores ({counts.archived})</span>
+                  </button>
+                </div>
+              )}
 
             {activeUploads.length > 0 && (
               <section className="space-y-3">
@@ -1016,13 +1242,116 @@ export default function AdminPage() {
                   </button>
                 ))}
               </div>
-              {photoFilter === "archived" && counts.archived > 0 && (
-                <p className="text-xs text-[var(--color-text-muted)]">
-                  Fotos arquivadas ficam ocultas do portfólio público e não são
-                  reenviadas pela câmera.
-                </p>
-              )}
+
+              <div className="flex flex-wrap items-center gap-2">
+                {counts.archived > 0 && (
+                  <button
+                    type="button"
+                    onClick={openCurationForArchived}
+                    className="flex cursor-pointer items-center gap-1.5 rounded-lg bg-[var(--color-accent-primary)] px-3.5 py-2 text-xs font-semibold text-black transition hover:opacity-90"
+                  >
+                    <Sparkles className="h-3.5 w-3.5" />
+                    <span>Selecionar Melhores ({counts.archived})</span>
+                  </button>
+                )}
+
+                {filteredPhotos.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (selectionMode) {
+                        setSelectionMode(false);
+                        setSelectedPhotoIds([]);
+                        setConfirmBulkDelete(false);
+                      } else {
+                        setSelectionMode(true);
+                      }
+                    }}
+                    className={`flex cursor-pointer items-center gap-1.5 rounded-lg border px-3 py-2 text-xs transition ${
+                      selectionMode || selectedPhotoIds.length > 0
+                        ? "border-[var(--color-accent-primary)] bg-[var(--color-accent-primary)]/15 text-[var(--color-accent-primary)]"
+                        : "border-[var(--color-border-subtle)] bg-[var(--color-bg-surface)] text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)]"
+                    }`}
+                  >
+                    <CheckSquare className="h-3.5 w-3.5" />
+                    <span>
+                      {selectionMode || selectedPhotoIds.length > 0
+                        ? "Sair da seleção"
+                        : "Selecionar várias"}
+                    </span>
+                  </button>
+                )}
+              </div>
             </div>
+
+            {(selectionMode || selectedPhotoIds.length > 0) && (
+              <div className="sticky top-3 z-20 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--color-accent-primary)]/50 bg-[var(--color-bg-elevated)]/95 px-4 py-3 shadow-lg backdrop-blur">
+                <div className="flex flex-wrap items-center gap-3 text-xs">
+                  <span className="font-mono font-semibold text-[var(--color-text-primary)]">
+                    {selectedPhotoIds.length} selecionada(s)
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setSelectedPhotoIds(filteredPhotos.map((p) => p.id))
+                    }
+                    className="cursor-pointer font-mono text-[11px] text-[var(--color-accent-primary)] hover:underline"
+                  >
+                    Selecionar todas ({filteredPhotos.length})
+                  </button>
+                  {selectedPhotoIds.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSelectedPhotoIds([]);
+                        setConfirmBulkDelete(false);
+                      }}
+                      className="cursor-pointer font-mono text-[11px] text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)]"
+                    >
+                      Limpar
+                    </button>
+                  )}
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={bulkBusy || selectedPhotoIds.length === 0}
+                    onClick={() => void handleBulkAction("publish")}
+                    className="flex cursor-pointer items-center gap-1.5 rounded-lg bg-emerald-500 px-3 py-1.5 text-xs font-semibold text-black transition hover:bg-emerald-400 disabled:opacity-40"
+                  >
+                    <Check className="h-3.5 w-3.5" />
+                    <span>Publicar</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={bulkBusy || selectedPhotoIds.length === 0}
+                    onClick={() => void handleBulkAction("archive")}
+                    className="flex cursor-pointer items-center gap-1.5 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-1.5 text-xs text-amber-300 transition hover:bg-amber-500/20 disabled:opacity-40"
+                  >
+                    <Archive className="h-3.5 w-3.5" />
+                    <span>Arquivar</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={bulkBusy || selectedPhotoIds.length === 0}
+                    onClick={() => void handleBulkAction("delete")}
+                    className={`flex cursor-pointer items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-medium transition disabled:opacity-40 ${
+                      confirmBulkDelete
+                        ? "border-red-500 bg-red-600 text-white hover:bg-red-500"
+                        : "border-red-500/30 bg-red-500/10 text-red-400 hover:bg-red-500/20"
+                    }`}
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                    <span>
+                      {confirmBulkDelete
+                        ? `Confirmar exclusão (${selectedPhotoIds.length})?`
+                        : "Excluir"}
+                    </span>
+                  </button>
+                </div>
+              </div>
+            )}
 
             {filteredPhotos.length === 0 ? (
               <div className="rounded-xl border border-dashed border-[var(--color-border-subtle)] bg-[var(--color-bg-surface)] p-12 text-center text-sm text-[var(--color-text-secondary)]">
@@ -1034,31 +1363,86 @@ export default function AdminPage() {
               </div>
             ) : (
               <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-                {filteredPhotos.map((photo) => {
+                {filteredPhotos.map((photo, photoIdx) => {
                   const badge = statusBadge(photo.status);
                   const isArchived = photo.status === "ARCHIVED";
+                  const isSelected = selectedPhotoIds.includes(photo.id);
+                  const isConfirmingDelete = confirmDeleteId === photo.id;
                   return (
                     <div
                       key={photo.id}
-                      className={`flex gap-4 rounded-xl border border-[var(--color-border-subtle)] bg-[var(--color-bg-surface)] p-4 transition ${
-                        isArchived ? "opacity-75" : ""
-                      }`}
+                      className={`group flex gap-4 rounded-xl border p-4 transition ${
+                        isSelected
+                          ? "border-[var(--color-accent-primary)] bg-[var(--color-bg-elevated)]"
+                          : "border-[var(--color-border-subtle)] bg-[var(--color-bg-surface)]"
+                      } ${isArchived && !isSelected ? "opacity-80" : ""}`}
                     >
                       <div
-                        className="h-24 w-24 shrink-0 overflow-hidden rounded border border-[var(--color-border-subtle)]"
+                        className="relative h-28 w-28 shrink-0 overflow-hidden rounded-lg border border-[var(--color-border-subtle)]"
                         style={{
                           backgroundColor: photo.dominantHex ?? "#1A1A1E",
                         }}
                       >
-                        {photo.previewUrl && (
-                          <img
-                            src={photo.previewUrl}
-                            alt={photo.title}
-                            className={`h-full w-full object-cover ${
-                              isArchived ? "grayscale-[40%]" : ""
-                            }`}
-                          />
-                        )}
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (selectionMode) {
+                              toggleSelectPhoto(photo.id);
+                            } else {
+                              openLightboxWithList(
+                                filteredPhotos,
+                                photoIdx,
+                                photoFilter === "archived"
+                                  ? "Triagem · Fotos Arquivadas"
+                                  : photoFilter === "ready"
+                                    ? "Fotos Publicadas"
+                                    : "Visualizar Fotografias",
+                                photoFilter === "archived"
+                              );
+                            }
+                          }}
+                          className="relative block h-full w-full cursor-pointer text-left"
+                          title={
+                            selectionMode
+                              ? "Selecionar foto"
+                              : "Clique para abrir maior"
+                          }
+                        >
+                          {photo.previewUrl && (
+                            <img
+                              src={photo.previewUrl}
+                              alt={photo.title}
+                              className={`h-full w-full object-cover transition duration-200 group-hover:scale-105 ${
+                                isArchived ? "grayscale-[35%]" : ""
+                              }`}
+                            />
+                          )}
+                          {!selectionMode && (
+                            <span className="absolute inset-0 flex items-center justify-center bg-black/0 text-white opacity-0 transition group-hover:bg-black/35 group-hover:opacity-100">
+                              <Maximize2 className="h-5 w-5 drop-shadow" />
+                            </span>
+                          )}
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            toggleSelectPhoto(photo.id);
+                          }}
+                          aria-label={
+                            isSelected ? "Desmarcar foto" : "Selecionar foto"
+                          }
+                          className={`absolute top-1.5 left-1.5 flex h-5 w-5 cursor-pointer items-center justify-center rounded border transition ${
+                            isSelected
+                              ? "border-[var(--color-accent-primary)] bg-[var(--color-accent-primary)] text-black opacity-100"
+                              : selectionMode || selectedPhotoIds.length > 0
+                                ? "border-white/70 bg-black/60 text-transparent opacity-100 hover:border-white"
+                                : "border-white/60 bg-black/50 text-transparent opacity-0 group-hover:opacity-100"
+                          }`}
+                        >
+                          <Check className="h-3.5 w-3.5 stroke-[3]" />
+                        </button>
                       </div>
 
                       <div className="min-w-0 flex-1 space-y-2">
@@ -1099,15 +1483,24 @@ export default function AdminPage() {
                           </div>
                         )}
 
-                        <div className="flex flex-wrap items-center gap-2 pt-1">
+                        <div className="flex flex-wrap items-center gap-1.5 pt-1">
                           <button
                             type="button"
-                            onClick={() => openEditor(photo)}
+                            onClick={() =>
+                              openLightboxWithList(
+                                filteredPhotos,
+                                photoIdx,
+                                "Visualizar Fotografia",
+                                false
+                              )
+                            }
                             className="flex cursor-pointer items-center gap-1 rounded-md border border-[var(--color-border-subtle)] bg-[var(--color-bg-elevated)] px-2.5 py-1 text-xs text-[var(--color-text-primary)] hover:border-[var(--color-accent-primary)]"
+                            title="Abrir foto em tela cheia"
                           >
-                            <Pencil className="h-3 w-3" />
-                            <span>Editar</span>
+                            <Maximize2 className="h-3 w-3" />
+                            <span>Ampliar</span>
                           </button>
+
                           {(photo.status === "READY" || isArchived) && (
                             <button
                               type="button"
@@ -1115,14 +1508,14 @@ export default function AdminPage() {
                               onClick={() => void handleToggleArchive(photo)}
                               className={`flex cursor-pointer items-center gap-1 rounded-md border px-2.5 py-1 text-xs transition disabled:opacity-50 ${
                                 isArchived
-                                  ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-400 hover:bg-emerald-500/20"
+                                  ? "border-emerald-500/40 bg-emerald-500/15 font-medium text-emerald-300 hover:bg-emerald-500/25"
                                   : "border-[var(--color-border-subtle)] text-[var(--color-text-secondary)] hover:border-amber-500/40 hover:text-amber-300"
                               }`}
                             >
                               {isArchived ? (
                                 <>
                                   <ArchiveRestore className="h-3 w-3" />
-                                  <span>Restaurar</span>
+                                  <span>Publicar</span>
                                 </>
                               ) : (
                                 <>
@@ -1132,6 +1525,16 @@ export default function AdminPage() {
                               )}
                             </button>
                           )}
+
+                          <button
+                            type="button"
+                            onClick={() => openEditor(photo)}
+                            className="flex cursor-pointer items-center gap-1 rounded-md border border-[var(--color-border-subtle)] px-2.5 py-1 text-xs text-[var(--color-text-secondary)] hover:border-[var(--color-accent-primary)] hover:text-[var(--color-text-primary)]"
+                          >
+                            <Pencil className="h-3 w-3" />
+                            <span>Editar</span>
+                          </button>
+
                           {photo.status === "READY" && (
                             <Link
                               href={`/foto/${photo.slug}`}
@@ -1140,13 +1543,21 @@ export default function AdminPage() {
                               Abrir
                             </Link>
                           )}
+
                           <button
                             type="button"
+                            disabled={deletingPhotoId === photo.id}
                             onClick={() => void handleDeletePhoto(photo)}
-                            className="ml-auto flex cursor-pointer items-center gap-1 rounded-md border border-[var(--color-border-subtle)] px-2.5 py-1 text-xs text-[var(--color-text-muted)] hover:border-red-500/40 hover:text-red-400"
+                            className={`ml-auto flex cursor-pointer items-center gap-1 rounded-md border px-2.5 py-1 text-xs transition disabled:opacity-50 ${
+                              isConfirmingDelete
+                                ? "border-red-500 bg-red-600 font-medium text-white hover:bg-red-500"
+                                : "border-[var(--color-border-subtle)] text-[var(--color-text-muted)] hover:border-red-500/40 hover:text-red-400"
+                            }`}
                           >
                             <Trash2 className="h-3 w-3" />
-                            <span>Excluir</span>
+                            <span>
+                              {isConfirmingDelete ? "Confirmar?" : "Excluir"}
+                            </span>
                           </button>
                         </div>
                       </div>
@@ -1548,6 +1959,28 @@ export default function AdminPage() {
             </div>
           </div>
         </div>
+      )}
+      {lightboxSession && lightboxPhotos.length > 0 && (
+        <AdminPhotoLightbox
+          photos={lightboxPhotos}
+          initialIndex={lightboxSession.initialIndex}
+          heading={lightboxSession.heading}
+          defaultAutoAdvance={lightboxSession.autoAdvance}
+          onClose={() => setLightboxSession(null)}
+          onToggleArchive={async (p) => {
+            await handleToggleArchive(p);
+          }}
+          onDelete={async (p) => {
+            await executeDeletePhoto(p.id);
+          }}
+          onEdit={(p) => {
+            const full = photos.find((item) => item.id === p.id);
+            if (full) {
+              setLightboxSession(null);
+              openEditor(full);
+            }
+          }}
+        />
       )}
     </div>
   );

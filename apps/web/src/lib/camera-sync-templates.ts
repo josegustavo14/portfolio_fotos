@@ -1121,18 +1121,18 @@ async function main() {
       }
 
       const pubData = await pubRes.json();
-      if (!pubData.ok || pubData.status !== "READY") {
+      if (!pubData.ok || (pubData.status !== "READY" && pubData.status !== "ARCHIVED")) {
         throw new Error("Resposta inesperada ao publicar foto");
       }
 
-      log("[publicada] " + entry.filename + " -> READY (" + processed.width + "x" + processed.height + ")");
+      log("[enviada] " + entry.filename + " -> " + pubData.status + " (" + processed.width + "x" + processed.height + ")");
       result.uploaded++;
       result.safeToDeleteIds.push(entry.id);
       confirmedBatchHashes.add(entry.sha256);
       confirmedBatchDHashes.add(entry.dhash);
       await reportStatus({
         currentFile: entry.filename,
-        message: "Publicada (" + (idx + 1) + "/" + entries.length + "): " + entry.filename,
+        message: "Enviada p/ triagem (" + (idx + 1) + "/" + entries.length + "): " + entry.filename,
       });
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
