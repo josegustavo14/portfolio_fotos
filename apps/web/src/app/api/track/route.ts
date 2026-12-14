@@ -1,7 +1,16 @@
 import { NextResponse } from "next/server";
-import { recordAnalyticsEvent, TrackPayloadSchema } from "@/lib/analytics";
+import {
+  isLikelyBotRequest,
+  isSameOriginBrowserRequest,
+  recordAnalyticsEvent,
+  TrackPayloadSchema,
+} from "@/lib/analytics";
 
 export async function POST(req: Request) {
+  if (isLikelyBotRequest(req) || !isSameOriginBrowserRequest(req)) {
+    return NextResponse.json({ ok: false }, { status: 403 });
+  }
+
   try {
     const raw = await req.json();
     const parsed = TrackPayloadSchema.safeParse(raw);

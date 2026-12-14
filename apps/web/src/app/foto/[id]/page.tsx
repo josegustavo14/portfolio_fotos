@@ -1,8 +1,8 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { Download } from "lucide-react";
 import { Header } from "@/components/Header";
+import { PhotoDownloadButtons } from "@/components/PhotoDownloadButtons";
 import { PhotoStageClient } from "@/components/PhotoStageClient";
 import { RgbHistogram } from "@/components/RgbHistogram";
 import {
@@ -173,36 +173,12 @@ export default async function PhotoDetailPage({
               ))}
             </div>
 
-            <div className="space-y-3 rounded-lg border border-[var(--color-border-subtle)] bg-[var(--color-bg-elevated)] p-4">
-              <p className="text-[11px] font-semibold tracking-[0.08em] text-[var(--color-accent-primary)] uppercase">
-                Download em Alta Qualidade
-              </p>
-              <a
-                href={`/api/photos/${photo.id}/download?variant=original`}
-                className="flex w-full items-center justify-center gap-2 rounded-lg bg-[var(--color-accent-primary)] px-4 py-3 text-sm font-semibold text-black transition hover:opacity-90"
-              >
-                <Download className="h-4 w-4" />
-                <span>Baixar Original Full-Res</span>
-              </a>
-              <p className="font-mono text-[11px] text-[var(--color-text-muted)]">
-                {photo.width} × {photo.height} px · JPEG ·{" "}
-                {formatBytes(photo.fileSizeBytes)}
-              </p>
-              <div className="grid grid-cols-2 gap-2.5">
-                <a
-                  href={`/api/photos/${photo.id}/download?variant=4k`}
-                  className="rounded-lg border border-[var(--color-border-subtle)] bg-[var(--color-bg-surface)] px-3 py-2 text-center text-xs text-[var(--color-text-primary)] transition hover:border-[var(--color-accent-primary)]"
-                >
-                  Wallpaper 4K
-                </a>
-                <a
-                  href={`/api/photos/${photo.id}/download?variant=web`}
-                  className="rounded-lg border border-[var(--color-border-subtle)] bg-[var(--color-bg-surface)] px-3 py-2 text-center text-xs text-[var(--color-text-primary)] transition hover:border-[var(--color-accent-primary)]"
-                >
-                  Web (1920px)
-                </a>
-              </div>
-            </div>
+            <PhotoDownloadButtons
+              photoId={photo.id}
+              width={photo.width}
+              height={photo.height}
+              sizeLabel={formatBytes(photo.fileSizeBytes)}
+            />
           </aside>
         </div>
       </main>

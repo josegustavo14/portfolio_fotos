@@ -26,7 +26,12 @@ export function AlbumDownloadButton({
 
     try {
       const res = await fetch(
-        `/api/albums/${encodeURIComponent(slug)}/download?variant=${variant}`
+        `/api/albums/${encodeURIComponent(slug)}/download`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ variant }),
+        }
       );
       if (!res.ok) {
         throw new Error("Não foi possível preparar o download do álbum.");

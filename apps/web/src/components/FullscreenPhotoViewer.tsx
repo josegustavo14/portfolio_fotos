@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import type { PublicPhoto } from "@/lib/photos";
 import { trackEvent } from "@/lib/track";
+import { triggerPhotoDownload } from "@/components/PhotoDownloadButtons";
 
 interface FullscreenPhotoViewerProps {
   photo: PublicPhoto;
@@ -239,14 +240,15 @@ export function FullscreenPhotoViewer({
             )}
           </button>
 
-          <a
-            href={`/api/photos/${photo.id}/download?variant=original`}
+          <button
+            type="button"
+            onClick={() => void triggerPhotoDownload(photo.id, "original")}
             aria-label="Baixar original em alta resolução"
-            className="flex items-center gap-1.5 rounded-full bg-[var(--color-accent-primary)] px-3.5 py-2 text-xs font-semibold text-black transition hover:opacity-90"
+            className="flex cursor-pointer items-center gap-1.5 rounded-full bg-[var(--color-accent-primary)] px-3.5 py-2 text-xs font-semibold text-black transition hover:opacity-90"
           >
             <Download className="h-3.5 w-3.5" />
             <span className="hidden sm:inline">Baixar</span>
-          </a>
+          </button>
         </div>
       </div>
 

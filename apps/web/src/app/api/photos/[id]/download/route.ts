@@ -2,23 +2,58 @@ import { NextResponse } from "next/server";
 import { eq, sql } from "drizzle-orm";
 import { db, photos, getPresignedDownloadUrl } from "@portfolio/db";
 import { DownloadVariantSchema } from "@portfolio/shared";
-import { recordAnalyticsEvent } from "@/lib/analytics";
+import {
+  isLikelyBotRequest,
+  isSameOriginBrowserRequest,
+  recordAnalyticsEvent,
+} from "@/lib/analytics";
 
 const UUID_REGEX =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-export async function GET(
+const NO_INDEX_HEADERS = {
+  "X-Robots-Tag": "noindex, nofollow, noarchive",
+  "Cache-Control": "no-store",
+};
+
+/**
+ * Block GET scraping of download URLs — downloads must be triggered via POST
+ * from an interactive button in the browser.
+ */
+export async function GET() {
+  return NextResponse.json(
+    { error: "Use POST from the photo page to download." },
+    { status: 405, headers: NO_INDEX_HEADERS }
+  );
+}
+
+export async function POST(
   req: Request,
   context: { params: Promise<{ id: string }> }
 ) {
-  const { id } = await context.params;
-  const { searchParams } = new URL(req.url);
-  const parsedVariant = DownloadVariantSchema.safeParse(
-    searchParams.get("variant") ?? "original"
-  );
+  if (isLikelyBotRequest(req) || !isSameOriginBrowserRequest(req)) {
+    return NextResponse.json(
+      { error: "Forbidden" },
+      { status: 403, headers: NO_INDEX_HEADERS }
+    );
+  }
 
+  const { id } = await context.params;
+
+  let rawVariant: unknown = "original";
+  try {
+    const body = (await req.json()) as { variant?: unknown };
+    if (body?.variant !== undefined) rawVariant = body.variant;
+  } catch {
+    // Allow empty body -> defaults to "original"
+  }
+
+  const parsedVariant = DownloadVariantSchema.safeParse(rawVariant);
   if (!parsedVariant.success) {
-    return NextResponse.json({ error: "Invalid variant" }, { status: 400 });
+    return NextResponse.json(
+      { error: "Invalid variant" },
+      { status: 400, headers: NO_INDEX_HEADERS }
+    );
   }
 
   const condition = UUID_REGEX.test(id)
@@ -27,7 +62,10 @@ export async function GET(
 
   const [photo] = await db.select().from(photos).where(condition).limit(1);
   if (!photo || photo.status !== "READY") {
-    return NextResponse.json({ error: "Photo not found" }, { status: 404 });
+    return NextResponse.json(
+      { error: "Photo not found" },
+      { status: 404, headers: NO_INDEX_HEADERS }
+    );
   }
 
   const key =
@@ -40,7 +78,7 @@ export async function GET(
   if (!key) {
     return NextResponse.json(
       { error: "Download variant not ready yet" },
-      { status: 409 }
+      { status: 409, headers: NO_INDEX_HEADERS }
     );
   }
 
@@ -60,5 +98,8 @@ export async function GET(
     }),
   ]);
 
-  return NextResponse.redirect(signedUrl);
+  return NextResponse.json(
+    { url: signedUrl, filename },
+    { status: 200, headers: NO_INDEX_HEADERS }
+  );
 }

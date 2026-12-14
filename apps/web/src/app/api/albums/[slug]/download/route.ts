@@ -8,20 +8,50 @@ import {
   photos,
 } from "@portfolio/db";
 import { DownloadVariantSchema } from "@portfolio/shared";
-import { recordAnalyticsEvent } from "@/lib/analytics";
+import {
+  isLikelyBotRequest,
+  isSameOriginBrowserRequest,
+  recordAnalyticsEvent,
+} from "@/lib/analytics";
 
-export async function GET(
+const NO_INDEX_HEADERS = {
+  "X-Robots-Tag": "noindex, nofollow, noarchive",
+  "Cache-Control": "no-store",
+};
+
+export async function GET() {
+  return NextResponse.json(
+    { error: "Use POST from the album page to download." },
+    { status: 405, headers: NO_INDEX_HEADERS }
+  );
+}
+
+export async function POST(
   req: Request,
   context: { params: Promise<{ slug: string }> }
 ) {
-  const { slug } = await context.params;
-  const { searchParams } = new URL(req.url);
-  const parsedVariant = DownloadVariantSchema.safeParse(
-    searchParams.get("variant") ?? "original"
-  );
+  if (isLikelyBotRequest(req) || !isSameOriginBrowserRequest(req)) {
+    return NextResponse.json(
+      { error: "Forbidden" },
+      { status: 403, headers: NO_INDEX_HEADERS }
+    );
+  }
 
+  const { slug } = await context.params;
+  let rawVariant: unknown = "original";
+  try {
+    const body = (await req.json()) as { variant?: unknown };
+    if (body?.variant !== undefined) rawVariant = body.variant;
+  } catch {
+    // Default to "original"
+  }
+
+  const parsedVariant = DownloadVariantSchema.safeParse(rawVariant);
   if (!parsedVariant.success) {
-    return NextResponse.json({ error: "Invalid variant" }, { status: 400 });
+    return NextResponse.json(
+      { error: "Invalid variant" },
+      { status: 400, headers: NO_INDEX_HEADERS }
+    );
   }
 
   const [album] = await db
@@ -31,7 +61,10 @@ export async function GET(
     .limit(1);
 
   if (!album) {
-    return NextResponse.json({ error: "Album not found" }, { status: 404 });
+    return NextResponse.json(
+      { error: "Album not found" },
+      { status: 404, headers: NO_INDEX_HEADERS }
+    );
   }
 
   const linked = await db
@@ -89,10 +122,13 @@ export async function GET(
     ]);
   }
 
-  return NextResponse.json({
-    albumSlug: album.slug,
-    albumTitle: album.title,
-    variant,
-    files: files.map(({ filename, url }) => ({ filename, url })),
-  });
+  return NextResponse.json(
+    {
+      albumSlug: album.slug,
+      albumTitle: album.title,
+      variant,
+      files: files.map(({ filename, url }) => ({ filename, url })),
+    },
+    { status: 200, headers: NO_INDEX_HEADERS }
+  );
 }

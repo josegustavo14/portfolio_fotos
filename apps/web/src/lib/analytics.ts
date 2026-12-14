@@ -29,14 +29,55 @@ export const TrackPayloadSchema = z.object({
 export type TrackPayload = z.infer<typeof TrackPayloadSchema>;
 
 const BOT_UA_REGEX =
-  /bot|crawler|spider|slurp|facebookexternalhit|facebot|twitterbot|slackbot|telegrambot|discordbot|linkedinbot|pinterestbot|applebot|bingpreview|headlesschrome|lighthouse|pagespeed|curl\/|wget\/|python-requests|go-http-client/i;
+  /bot|crawler|spider|slurp|bytespider|amazonbot|meta-externalagent|facebookexternalhit|facebot|twitterbot|slackbot|telegrambot|discordbot|linkedinbot|pinterestbot|applebot|bingpreview|claudebot|gptbot|oai-searchbot|chatgpt-user|perplexitybot|petalbot|ccbot|semrushbot|ahrefsbot|mj12bot|yandexbot|dataforseobot|scrapy|headless|playwright|puppeteer|phantomjs|selenium|lighthouse|pagespeed|curl\/|wget\/|python|go-http-client|java\/|okhttp|axios|node-fetch|undici/i;
 
-function isLikelyBot(ua: string): boolean {
+export function isLikelyBotUserAgent(ua: string): boolean {
   if (!ua) return true;
   if (BOT_UA_REGEX.test(ua)) return true;
   // WhatsApp link-preview scraper sends "WhatsApp/2.x" without Mozilla browser token
   if (/whatsapp/i.test(ua) && !/mozilla/i.test(ua)) return true;
   return false;
+}
+
+export function isLikelyBotRequest(req: Request): boolean {
+  const ua = req.headers.get("user-agent") ?? "";
+  if (isLikelyBotUserAgent(ua)) return true;
+  // Real interactive browsers always send Accept-Language
+  if (!req.headers.get("accept-language")) return true;
+  return false;
+}
+
+/**
+ * Verifies the request originated from our own web app in a real browser
+ * (blocks direct scraper hits, cross-origin scripts, and curl).
+ */
+export function isSameOriginBrowserRequest(req: Request): boolean {
+  const secFetchSite = req.headers.get("sec-fetch-site");
+  if (secFetchSite && secFetchSite !== "same-origin") {
+    return false;
+  }
+
+  const url = new URL(req.url);
+  const ownHost = (
+    req.headers.get("x-forwarded-host") ??
+    req.headers.get("host") ??
+    url.host
+  )
+    .toLowerCase()
+    .replace(/^www\./, "");
+
+  const originOrReferer =
+    req.headers.get("origin") ?? req.headers.get("referer");
+  if (!originOrReferer) return false;
+
+  try {
+    const parsedHost = new URL(originOrReferer).host
+      .toLowerCase()
+      .replace(/^www\./, "");
+    return parsedHost === ownHost;
+  } catch {
+    return false;
+  }
 }
 
 function detectDevice(ua: string): "mobile" | "tablet" | "desktop" {
@@ -137,7 +178,7 @@ export async function recordAnalyticsEvent(
     if (path.startsWith("/admin")) return false;
 
     const ua = req.headers.get("user-agent") ?? "";
-    if (isLikelyBot(ua)) return false;
+    if (isLikelyBotRequest(req)) return false;
 
     if (await isAdminRequest(req)) return false;
 
