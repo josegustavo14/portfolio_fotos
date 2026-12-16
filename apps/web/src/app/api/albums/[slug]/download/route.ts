@@ -9,6 +9,10 @@ import {
 } from "@portfolio/db";
 import { DownloadVariantSchema } from "@portfolio/shared";
 import {
+  getAlbumAccessContextFromRequest,
+  hasAlbumAccess,
+} from "@/lib/album-access";
+import {
   isLikelyBotRequest,
   isSameOriginBrowserRequest,
   recordAnalyticsEvent,
@@ -65,6 +69,20 @@ export async function POST(
       { error: "Album not found" },
       { status: 404, headers: NO_INDEX_HEADERS }
     );
+  }
+
+  if (album.isPrivate) {
+    const ctx = await getAlbumAccessContextFromRequest(req);
+    const allowed = hasAlbumAccess(
+      { id: album.id, isPrivate: album.isPrivate, shareToken: album.shareToken },
+      ctx
+    );
+    if (!allowed) {
+      return NextResponse.json(
+        { error: "Forbidden" },
+        { status: 403, headers: NO_INDEX_HEADERS }
+      );
+    }
   }
 
   const linked = await db

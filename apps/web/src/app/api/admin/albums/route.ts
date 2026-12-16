@@ -3,6 +3,7 @@ import { asc, desc } from "drizzle-orm";
 import { z } from "zod";
 import { albums, albumPhotos, db } from "@portfolio/db";
 import { isAdminRequest } from "@/lib/auth";
+import { generateAlbumShareToken } from "@/lib/album-access";
 
 const CreateAlbumSchema = z.object({
   title: z.string().min(1).max(120),
@@ -10,6 +11,8 @@ const CreateAlbumSchema = z.object({
   coverPhotoId: z.string().uuid().nullable().optional(),
   slideshowIntervalSec: z.number().int().min(2).max(60).optional(),
   sortOrder: z.number().int().optional(),
+  isPrivate: z.boolean().optional(),
+  accessPassword: z.string().max(80).nullable().optional(),
 });
 
 function toSlug(input: string): string {
@@ -59,6 +62,9 @@ export async function GET(req: Request) {
           coverPhotoId: a.coverPhotoId,
           slideshowIntervalSec: a.slideshowIntervalSec,
           sortOrder: a.sortOrder,
+          isPrivate: a.isPrivate,
+          accessPassword: a.accessPassword,
+          shareToken: a.shareToken,
           photoCount: ids.length,
           photoIds: ids,
           createdAt: a.createdAt.toISOString(),
@@ -84,6 +90,10 @@ export async function POST(req: Request) {
     const baseSlug = toSlug(body.title) || "album";
     const slug = `${baseSlug}-${Date.now().toString(36).slice(-4)}`;
 
+    const isPrivate = Boolean(body.isPrivate);
+    const accessPassword = body.accessPassword?.trim() || null;
+    const shareToken = isPrivate ? generateAlbumShareToken() : null;
+
     const [created] = await db
       .insert(albums)
       .values({
@@ -93,6 +103,9 @@ export async function POST(req: Request) {
         coverPhotoId: body.coverPhotoId ?? null,
         slideshowIntervalSec: body.slideshowIntervalSec ?? 5,
         sortOrder: body.sortOrder ?? 0,
+        isPrivate,
+        accessPassword: isPrivate ? accessPassword : null,
+        shareToken,
       })
       .returning();
 

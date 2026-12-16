@@ -25,7 +25,22 @@ export async function GET(req: Request) {
     return NextResponse.json({ mode: "lexical", photos: [] });
   }
 
-  const baseConditions: SQL[] = [eq(photos.status, "READY")];
+  const baseConditions: SQL[] = [
+    eq(photos.status, "READY"),
+    // Exclude photos that belong exclusively to private album(s)
+    sql`NOT (
+      EXISTS (
+        SELECT 1 FROM album_photos ap
+        JOIN albums a ON a.id = ap.album_id
+        WHERE ap.photo_id = ${photos.id} AND a.is_private = true
+      )
+      AND NOT EXISTS (
+        SELECT 1 FROM album_photos ap
+        JOIN albums a ON a.id = ap.album_id
+        WHERE ap.photo_id = ${photos.id} AND a.is_private = false
+      )
+    )`,
+  ];
   if (mode === "dark") {
     baseConditions.push(lt(photos.luminance, LUMINANCE_THRESHOLDS.lightMin));
   } else if (mode === "light") {

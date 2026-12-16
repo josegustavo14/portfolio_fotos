@@ -3,6 +3,7 @@ import { eq } from "drizzle-orm";
 import { z } from "zod";
 import { albumPhotos, albums, db } from "@portfolio/db";
 import { isAdminRequest } from "@/lib/auth";
+import { generateAlbumShareToken } from "@/lib/album-access";
 
 const PatchAlbumSchema = z.object({
   title: z.string().min(1).max(120).optional(),
@@ -11,6 +12,9 @@ const PatchAlbumSchema = z.object({
   slideshowIntervalSec: z.number().int().min(2).max(60).optional(),
   sortOrder: z.number().int().optional(),
   photoIds: z.array(z.string().uuid()).optional(),
+  isPrivate: z.boolean().optional(),
+  accessPassword: z.string().max(80).nullable().optional(),
+  regenerateShareToken: z.boolean().optional(),
 });
 
 export async function PATCH(
@@ -45,6 +49,21 @@ export async function PATCH(
     if (body.slideshowIntervalSec !== undefined)
       updateValues.slideshowIntervalSec = body.slideshowIntervalSec;
     if (body.sortOrder !== undefined) updateValues.sortOrder = body.sortOrder;
+
+    const nextIsPrivate =
+      body.isPrivate !== undefined ? body.isPrivate : existing.isPrivate;
+    if (body.isPrivate !== undefined) {
+      updateValues.isPrivate = body.isPrivate;
+      if (body.isPrivate && !existing.shareToken) {
+        updateValues.shareToken = generateAlbumShareToken();
+      }
+    }
+    if (body.accessPassword !== undefined) {
+      updateValues.accessPassword = body.accessPassword?.trim() || null;
+    }
+    if (body.regenerateShareToken && nextIsPrivate) {
+      updateValues.shareToken = generateAlbumShareToken();
+    }
 
     let updated = existing;
     if (Object.keys(updateValues).length > 0) {

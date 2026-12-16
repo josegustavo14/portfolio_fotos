@@ -15,6 +15,7 @@ import {
   type ExifData,
   type HistogramData,
 } from "@portfolio/shared";
+import type { AlbumAccessContext } from "@/lib/album-access";
 
 export interface PublicPhoto {
   id: string;
@@ -56,10 +57,19 @@ export interface PublicAlbum {
   description: string | null;
   slideshowIntervalSec: number;
   sortOrder: number;
+  isPrivate: boolean;
+  hasPassword: boolean;
   photoCount: number;
   year: string;
   coverPhoto: PublicPhoto | null;
   palette: string[];
+}
+
+export interface AlbumAccessMeta {
+  id: string;
+  isPrivate: boolean;
+  hasPassword: boolean;
+  shareToken: string | null;
 }
 
 function decodeThumbHashSsr(base64: string | null): string | null {
@@ -188,6 +198,7 @@ export async function getReadyPhotos(): Promise<PublicPhoto[]> {
         albumId: albums.id,
         albumSlug: albums.slug,
         albumTitle: albums.title,
+        albumIsPrivate: albums.isPrivate,
       })
       .from(albumPhotos)
       .innerJoin(albums, eq(albumPhotos.albumId, albums.id))
@@ -200,16 +211,34 @@ export async function getReadyPhotos(): Promise<PublicPhoto[]> {
 
     const albumMap = new Map<
       string,
-      { id: string; slug: string; title: string }[]
+      { id: string; slug: string; title: string; isPrivate: boolean }[]
     >();
     for (const l of links) {
       const list = albumMap.get(l.photoId) ?? [];
-      list.push({ id: l.albumId, slug: l.albumSlug, title: l.albumTitle });
+      list.push({
+        id: l.albumId,
+        slug: l.albumSlug,
+        title: l.albumTitle,
+        isPrivate: l.albumIsPrivate,
+      });
       albumMap.set(l.photoId, list);
     }
 
-    return rows.map((row) =>
-      mapPhotoRowToPublic(row, albumMap.get(row.id) ?? [])
+    // Hide photos that belong ONLY to private album(s) from public Home & Gallery
+    const publicRows = rows.filter((row) => {
+      const linked = albumMap.get(row.id) ?? [];
+      const hasPrivate = linked.some((a) => a.isPrivate);
+      const hasPublic = linked.some((a) => !a.isPrivate);
+      return !(hasPrivate && !hasPublic);
+    });
+
+    return publicRows.map((row) =>
+      mapPhotoRowToPublic(
+        row,
+        (albumMap.get(row.id) ?? [])
+          .filter((a) => !a.isPrivate)
+          .map(({ id, slug, title }) => ({ id, slug, title }))
+      )
     );
   } catch (err) {
     console.error("[photos] getReadyPhotos failed:", err);
@@ -226,7 +255,8 @@ export async function getDailyPhotos(
 }
 
 export async function getPhotoBySlugOrId(
-  slugOrId: string
+  slugOrId: string,
+  accessCtx?: AlbumAccessContext
 ): Promise<PublicPhoto | null> {
   try {
     const condition = UUID_REGEX.test(slugOrId)
@@ -241,12 +271,36 @@ export async function getPhotoBySlugOrId(
         id: albums.id,
         slug: albums.slug,
         title: albums.title,
+        isPrivate: albums.isPrivate,
       })
       .from(albumPhotos)
       .innerJoin(albums, eq(albumPhotos.albumId, albums.id))
       .where(eq(albumPhotos.photoId, row.id));
 
-    return mapPhotoRowToPublic(row, links);
+    const privateAlbums = links.filter((l) => l.isPrivate);
+    const publicAlbums = links.filter((l) => !l.isPrivate);
+
+    if (privateAlbums.length > 0 && publicAlbums.length === 0) {
+      const allowed = Boolean(
+        accessCtx &&
+          (accessCtx.isAdmin ||
+            privateAlbums.some((a) => accessCtx.unlockedAlbumIds.has(a.id)))
+      );
+      if (!allowed) return null;
+    }
+
+    const visibleLinks = links
+      .filter(
+        (l) =>
+          !l.isPrivate ||
+          Boolean(
+            accessCtx &&
+              (accessCtx.isAdmin || accessCtx.unlockedAlbumIds.has(l.id))
+          )
+      )
+      .map(({ id, slug, title }) => ({ id, slug, title }));
+
+    return mapPhotoRowToPublic(row, visibleLinks);
   } catch (err) {
     console.error("[photos] getPhotoBySlugOrId failed:", err);
     return null;
@@ -258,6 +312,7 @@ export async function getAlbumsWithStats(): Promise<PublicAlbum[]> {
     const albumRows = await db
       .select()
       .from(albums)
+      .where(eq(albums.isPrivate, false))
       .orderBy(asc(albums.sortOrder), desc(albums.createdAt));
 
     if (albumRows.length === 0) return [];
@@ -308,6 +363,8 @@ export async function getAlbumsWithStats(): Promise<PublicAlbum[]> {
         description: alb.description,
         slideshowIntervalSec: alb.slideshowIntervalSec,
         sortOrder: alb.sortOrder,
+        isPrivate: alb.isPrivate,
+        hasPassword: Boolean(alb.accessPassword),
         photoCount: albPhotos.length,
         year: String(latestDate.getFullYear()),
         coverPhoto: coverRow ? mapPhotoRowToPublic(coverRow) : null,
@@ -326,6 +383,7 @@ export async function getAlbumsWithStats(): Promise<PublicAlbum[]> {
 export async function getAlbumBySlug(slug: string): Promise<{
   album: PublicAlbum;
   photos: PublicPhoto[];
+  accessMeta: AlbumAccessMeta;
 } | null> {
   try {
     const [alb] = await db
@@ -368,6 +426,8 @@ export async function getAlbumBySlug(slug: string): Promise<{
         description: alb.description,
         slideshowIntervalSec: alb.slideshowIntervalSec,
         sortOrder: alb.sortOrder,
+        isPrivate: alb.isPrivate,
+        hasPassword: Boolean(alb.accessPassword),
         photoCount: mappedPhotos.length,
         year: String(alb.createdAt.getFullYear()),
         coverPhoto: cover,
@@ -377,6 +437,12 @@ export async function getAlbumBySlug(slug: string): Promise<{
             : ["#121214", "#1A1A1E", "#27272C", "#57534E", "#C8A26A"],
       },
       photos: mappedPhotos,
+      accessMeta: {
+        id: alb.id,
+        isPrivate: alb.isPrivate,
+        hasPassword: Boolean(alb.accessPassword),
+        shareToken: alb.shareToken ?? null,
+      },
     };
   } catch (err) {
     console.error("[photos] getAlbumBySlug failed:", err);

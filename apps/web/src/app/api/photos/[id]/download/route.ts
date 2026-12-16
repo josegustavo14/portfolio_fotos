@@ -1,7 +1,14 @@
 import { NextResponse } from "next/server";
 import { eq, sql } from "drizzle-orm";
-import { db, photos, getPresignedDownloadUrl } from "@portfolio/db";
+import {
+  albumPhotos,
+  albums,
+  db,
+  photos,
+  getPresignedDownloadUrl,
+} from "@portfolio/db";
 import { DownloadVariantSchema } from "@portfolio/shared";
+import { getAlbumAccessContextFromRequest } from "@/lib/album-access";
 import {
   isLikelyBotRequest,
   isSameOriginBrowserRequest,
@@ -66,6 +73,28 @@ export async function POST(
       { error: "Photo not found" },
       { status: 404, headers: NO_INDEX_HEADERS }
     );
+  }
+
+  // Enforce private album access on photo downloads
+  const linkedAlbums = await db
+    .select({ id: albums.id, isPrivate: albums.isPrivate })
+    .from(albumPhotos)
+    .innerJoin(albums, eq(albumPhotos.albumId, albums.id))
+    .where(eq(albumPhotos.photoId, photo.id));
+
+  const privateAlbums = linkedAlbums.filter((a) => a.isPrivate);
+  const publicAlbums = linkedAlbums.filter((a) => !a.isPrivate);
+  if (privateAlbums.length > 0 && publicAlbums.length === 0) {
+    const ctx = await getAlbumAccessContextFromRequest(req);
+    const allowed =
+      ctx.isAdmin ||
+      privateAlbums.some((a) => ctx.unlockedAlbumIds.has(a.id));
+    if (!allowed) {
+      return NextResponse.json(
+        { error: "Forbidden" },
+        { status: 403, headers: NO_INDEX_HEADERS }
+      );
+    }
   }
 
   const key =

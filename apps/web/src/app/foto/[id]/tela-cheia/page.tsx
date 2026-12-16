@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { FullscreenPhotoViewer } from "@/components/FullscreenPhotoViewer";
+import { getAlbumAccessContextFromServerCookies } from "@/lib/album-access";
 import { buildPhotoOgImage, getPhotoBySlugOrId } from "@/lib/photos";
 
 export const dynamic = "force-dynamic";
@@ -11,7 +12,8 @@ export async function generateMetadata({
   params: Promise<{ id: string }>;
 }): Promise<Metadata> {
   const { id } = await params;
-  const photo = await getPhotoBySlugOrId(id);
+  const ctx = await getAlbumAccessContextFromServerCookies();
+  const photo = await getPhotoBySlugOrId(id, ctx);
   if (!photo) return { title: "Fotografia — José Alencar" };
 
   const ogImage = buildPhotoOgImage(photo);
@@ -43,7 +45,8 @@ export default async function PhotoFullscreenPage({
   params: Promise<{ id: string }>;
 }) {
   const { id } = await params;
-  const photo = await getPhotoBySlugOrId(id);
+  const ctx = await getAlbumAccessContextFromServerCookies();
+  const photo = await getPhotoBySlugOrId(id, ctx);
 
   if (!photo) {
     notFound();

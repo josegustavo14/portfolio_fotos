@@ -8,8 +8,13 @@ import {
   ArchiveRestore,
   Check,
   CheckSquare,
+  Copy,
   FolderPlus,
+  Globe,
   Images,
+  KeyRound,
+  Link2,
+  Lock,
   LogOut,
   Maximize2,
   Pencil,
@@ -65,6 +70,9 @@ interface AdminAlbum {
   coverPhotoId: string | null;
   slideshowIntervalSec: number;
   sortOrder: number;
+  isPrivate: boolean;
+  accessPassword: string | null;
+  shareToken: string | null;
   photoCount: number;
   photoIds: string[];
   createdAt: string;
@@ -197,7 +205,13 @@ export default function AdminPage() {
   // Create album state
   const [newAlbumTitle, setNewAlbumTitle] = useState("");
   const [newAlbumDesc, setNewAlbumDesc] = useState("");
+  const [newAlbumPrivate, setNewAlbumPrivate] = useState(false);
+  const [newAlbumPassword, setNewAlbumPassword] = useState("");
   const [creatingAlbum, setCreatingAlbum] = useState(false);
+  const [albumPasswordDrafts, setAlbumPasswordDrafts] = useState<
+    Record<string, string>
+  >({});
+  const [copiedAlbumKey, setCopiedAlbumKey] = useState<string | null>(null);
 
   // Album photo picker state
   const [managingAlbum, setManagingAlbum] = useState<AdminAlbum | null>(null);
@@ -784,15 +798,69 @@ export default function AdminPage() {
         body: JSON.stringify({
           title: newAlbumTitle,
           description: newAlbumDesc,
+          isPrivate: newAlbumPrivate,
+          accessPassword: newAlbumPrivate
+            ? newAlbumPassword.trim() || null
+            : null,
         }),
       });
       if (res.ok) {
         setNewAlbumTitle("");
         setNewAlbumDesc("");
+        setNewAlbumPrivate(false);
+        setNewAlbumPassword("");
         await loadData();
       }
     } finally {
       setCreatingAlbum(false);
+    }
+  };
+
+  const handleToggleAlbumPrivate = async (album: AdminAlbum) => {
+    await fetch(`/api/admin/albums/${album.id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ isPrivate: !album.isPrivate }),
+    });
+    await loadData();
+  };
+
+  const handleSaveAlbumPassword = async (album: AdminAlbum) => {
+    const draft = albumPasswordDrafts[album.id] ?? album.accessPassword ?? "";
+    await fetch(`/api/admin/albums/${album.id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        isPrivate: true,
+        accessPassword: draft.trim() || null,
+      }),
+    });
+    await loadData();
+  };
+
+  const handleRegenerateAlbumLink = async (album: AdminAlbum) => {
+    if (
+      !window.confirm(
+        `Gerar um novo link direto para "${album.title}"? O link direto antigo deixará de funcionar.`
+      )
+    ) {
+      return;
+    }
+    await fetch(`/api/admin/albums/${album.id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ isPrivate: true, regenerateShareToken: true }),
+    });
+    await loadData();
+  };
+
+  const copyAlbumText = async (key: string, text: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedAlbumKey(key);
+      setTimeout(() => setCopiedAlbumKey(null), 2000);
+    } catch {
+      // Clipboard unavailable
     }
   };
 
@@ -1802,6 +1870,29 @@ export default function AdminPage() {
                 />
               </div>
 
+              <div className="flex flex-wrap items-center gap-4">
+                <label className="flex cursor-pointer items-center gap-2 text-xs text-[var(--color-text-primary)]">
+                  <input
+                    type="checkbox"
+                    checked={newAlbumPrivate}
+                    onChange={(e) => setNewAlbumPrivate(e.target.checked)}
+                    className="h-4 w-4 accent-[var(--color-accent-primary)]"
+                  />
+                  <Lock className="h-3.5 w-3.5 text-[var(--color-accent-primary)]" />
+                  <span>Álbum privado (oculto do portfólio público)</span>
+                </label>
+
+                {newAlbumPrivate && (
+                  <input
+                    type="text"
+                    value={newAlbumPassword}
+                    onChange={(e) => setNewAlbumPassword(e.target.value)}
+                    placeholder="Senha simples (ex: festa2026) — opcional"
+                    className="min-w-[260px] flex-1 rounded-lg border border-[var(--color-border-subtle)] bg-[var(--color-bg-elevated)] px-3.5 py-2 font-mono text-xs text-[var(--color-text-primary)] placeholder:text-[var(--color-text-muted)] focus:border-[var(--color-accent-primary)] focus:outline-none"
+                  />
+                )}
+              </div>
+
               <button
                 type="submit"
                 disabled={creatingAlbum}
@@ -1817,99 +1908,239 @@ export default function AdminPage() {
                   Nenhum álbum criado ainda.
                 </p>
               ) : (
-                albums.map((album) => (
-                  <div
-                    key={album.id}
-                    className="flex flex-col justify-between gap-4 rounded-xl border border-[var(--color-border-subtle)] bg-[var(--color-bg-surface)] p-5 md:flex-row md:items-center"
-                  >
-                    <div className="space-y-1">
-                      <div className="flex items-center gap-3">
-                        <h3 className="font-serif text-2xl text-[var(--color-text-primary)]">
-                          {album.title}
-                        </h3>
-                        <span className="font-mono text-xs text-[var(--color-accent-primary)]">
-                          {album.photoCount} foto(s)
-                        </span>
+                albums.map((album) => {
+                  const pwdDraft =
+                    albumPasswordDrafts[album.id] !== undefined
+                      ? albumPasswordDrafts[album.id]!
+                      : (album.accessPassword ?? "");
+                  const origin =
+                    typeof window !== "undefined" ? window.location.origin : "";
+                  const passwordUrl = `${origin}/albuns/${album.slug}`;
+                  const directUrl = album.shareToken
+                    ? `${origin}/albuns/${album.slug}?chave=${album.shareToken}`
+                    : passwordUrl;
+
+                  return (
+                    <div
+                      key={album.id}
+                      className="space-y-4 rounded-xl border border-[var(--color-border-subtle)] bg-[var(--color-bg-surface)] p-5"
+                    >
+                      <div className="flex flex-col justify-between gap-4 md:flex-row md:items-center">
+                        <div className="space-y-1">
+                          <div className="flex flex-wrap items-center gap-2.5">
+                            <h3 className="font-serif text-2xl text-[var(--color-text-primary)]">
+                              {album.title}
+                            </h3>
+                            <span className="font-mono text-xs text-[var(--color-accent-primary)]">
+                              {album.photoCount} foto(s)
+                            </span>
+                            {album.isPrivate ? (
+                              <span className="inline-flex items-center gap-1 rounded-full border border-amber-500/40 bg-amber-500/10 px-2.5 py-0.5 font-mono text-[10px] text-amber-300">
+                                <Lock className="h-2.5 w-2.5" />
+                                <span>PRIVADO</span>
+                              </span>
+                            ) : (
+                              <span className="inline-flex items-center gap-1 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-0.5 font-mono text-[10px] text-emerald-400">
+                                <Globe className="h-2.5 w-2.5" />
+                                <span>PÚBLICO</span>
+                              </span>
+                            )}
+                          </div>
+                          {album.description && (
+                            <p className="text-sm text-[var(--color-text-secondary)]">
+                              {album.description}
+                            </p>
+                          )}
+                          <p className="font-mono text-[11px] text-[var(--color-text-muted)]">
+                            /albuns/{album.slug}
+                          </p>
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-2.5">
+                          <button
+                            type="button"
+                            onClick={() => openAlbumPhotoPicker(album)}
+                            className="flex cursor-pointer items-center gap-1.5 rounded-lg bg-[var(--color-accent-primary)] px-3.5 py-2 text-xs font-semibold text-black transition hover:opacity-90"
+                          >
+                            <Images className="h-3.5 w-3.5" />
+                            <span>Selecionar Fotos ({album.photoCount})</span>
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={() => void handleToggleAlbumPrivate(album)}
+                            className={`flex cursor-pointer items-center gap-1.5 rounded-lg border px-3 py-2 text-xs transition ${
+                              album.isPrivate
+                                ? "border-amber-500/40 bg-amber-500/10 text-amber-300 hover:bg-amber-500/20"
+                                : "border-[var(--color-border-subtle)] bg-[var(--color-bg-elevated)] text-[var(--color-text-secondary)] hover:border-[var(--color-accent-primary)] hover:text-[var(--color-text-primary)]"
+                            }`}
+                          >
+                            {album.isPrivate ? (
+                              <>
+                                <Globe className="h-3.5 w-3.5" />
+                                <span>Tornar Público</span>
+                              </>
+                            ) : (
+                              <>
+                                <Lock className="h-3.5 w-3.5" />
+                                <span>Tornar Privado</span>
+                              </>
+                            )}
+                          </button>
+
+                          <select
+                            value={album.coverPhotoId ?? ""}
+                            onChange={(e) =>
+                              void handleAlbumCoverChange(
+                                album.id,
+                                e.target.value
+                              )
+                            }
+                            aria-label={`Capa do álbum ${album.title}`}
+                            className="rounded-lg border border-[var(--color-border-subtle)] bg-[var(--color-bg-elevated)] px-3 py-2 font-mono text-xs text-[var(--color-text-secondary)]"
+                          >
+                            <option value="">Capa automática (1ª foto)</option>
+                            {readyPhotos.map((p) => (
+                              <option key={p.id} value={p.id}>
+                                Capa: {p.title}
+                              </option>
+                            ))}
+                          </select>
+
+                          <select
+                            value={album.slideshowIntervalSec ?? 5}
+                            onChange={(e) =>
+                              void handleAlbumSlideshowInterval(
+                                album.id,
+                                Number(e.target.value)
+                              )
+                            }
+                            aria-label={`Tempo do slideshow do álbum ${album.title}`}
+                            className="rounded-lg border border-[var(--color-border-subtle)] bg-[var(--color-bg-elevated)] px-3 py-2 font-mono text-xs text-[var(--color-text-secondary)]"
+                          >
+                            {[3, 5, 8, 10, 15, 30].map((sec) => (
+                              <option key={sec} value={sec}>
+                                Slideshow: {sec}s
+                              </option>
+                            ))}
+                          </select>
+
+                          <Link
+                            href={`/albuns/${album.slug}/tela-cheia`}
+                            className="rounded-lg border border-[var(--color-border-subtle)] px-3 py-2 text-xs text-[var(--color-accent-primary)] hover:border-[var(--color-accent-primary)]"
+                          >
+                            Tela cheia
+                          </Link>
+
+                          <Link
+                            href={`/albuns/${album.slug}`}
+                            className="rounded-lg border border-[var(--color-border-subtle)] px-3 py-2 text-xs text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)]"
+                          >
+                            Abrir
+                          </Link>
+
+                          <button
+                            type="button"
+                            onClick={() => void handleDeleteAlbum(album)}
+                            className="flex cursor-pointer items-center gap-1 rounded-lg border border-[var(--color-border-subtle)] px-3 py-2 text-xs text-[var(--color-text-muted)] hover:border-red-500/40 hover:text-red-400"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                            <span>Remover</span>
+                          </button>
+                        </div>
                       </div>
-                      {album.description && (
-                        <p className="text-sm text-[var(--color-text-secondary)]">
-                          {album.description}
-                        </p>
+
+                      {album.isPrivate && (
+                        <div className="flex flex-col gap-3 rounded-lg border border-amber-500/25 bg-[var(--color-bg-canvas)] p-4 lg:flex-row lg:items-center lg:justify-between">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <KeyRound className="h-3.5 w-3.5 shrink-0 text-[var(--color-accent-primary)]" />
+                            <input
+                              type="text"
+                              value={pwdDraft}
+                              onChange={(e) =>
+                                setAlbumPasswordDrafts((prev) => ({
+                                  ...prev,
+                                  [album.id]: e.target.value,
+                                }))
+                              }
+                              placeholder="Definir senha simples..."
+                              className="w-48 rounded-md border border-[var(--color-border-subtle)] bg-[var(--color-bg-elevated)] px-2.5 py-1.5 font-mono text-xs text-[var(--color-text-primary)] focus:border-[var(--color-accent-primary)] focus:outline-none"
+                            />
+                            <button
+                              type="button"
+                              onClick={() => void handleSaveAlbumPassword(album)}
+                              className="cursor-pointer rounded-md border border-[var(--color-accent-primary)]/50 bg-[var(--color-accent-primary)]/15 px-3 py-1.5 font-mono text-xs text-[var(--color-accent-primary)] hover:bg-[var(--color-accent-primary)]/25"
+                            >
+                              Salvar senha
+                            </button>
+                          </div>
+
+                          <div className="flex flex-wrap items-center gap-2">
+                            {album.shareToken && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  void copyAlbumText(
+                                    `direct-${album.id}`,
+                                    directUrl
+                                  )
+                                }
+                                className="flex cursor-pointer items-center gap-1.5 rounded-md bg-emerald-500 px-3 py-1.5 font-mono text-xs font-semibold text-black transition hover:bg-emerald-400"
+                                title="Abre o álbum direto sem pedir senha"
+                              >
+                                {copiedAlbumKey === `direct-${album.id}` ? (
+                                  <Check className="h-3.5 w-3.5" />
+                                ) : (
+                                  <Link2 className="h-3.5 w-3.5" />
+                                )}
+                                <span>
+                                  {copiedAlbumKey === `direct-${album.id}`
+                                    ? "Link Direto Copiado!"
+                                    : "Copiar Link Direto (sem senha)"}
+                                </span>
+                              </button>
+                            )}
+
+                            <button
+                              type="button"
+                              onClick={() =>
+                                void copyAlbumText(
+                                  `pwd-${album.id}`,
+                                  album.accessPassword
+                                    ? `${passwordUrl}\nSenha: ${album.accessPassword}`
+                                    : passwordUrl
+                                )
+                              }
+                              className="flex cursor-pointer items-center gap-1.5 rounded-md border border-[var(--color-border-subtle)] bg-[var(--color-bg-elevated)] px-3 py-1.5 font-mono text-xs text-[var(--color-text-primary)] hover:border-[var(--color-accent-primary)]"
+                            >
+                              {copiedAlbumKey === `pwd-${album.id}` ? (
+                                <Check className="h-3.5 w-3.5 text-emerald-400" />
+                              ) : (
+                                <Copy className="h-3.5 w-3.5" />
+                              )}
+                              <span>
+                                {copiedAlbumKey === `pwd-${album.id}`
+                                  ? "Copiado!"
+                                  : "Copiar Link + Senha"}
+                              </span>
+                            </button>
+
+                            <button
+                              type="button"
+                              onClick={() =>
+                                void handleRegenerateAlbumLink(album)
+                              }
+                              className="cursor-pointer rounded-md border border-[var(--color-border-subtle)] px-2.5 py-1.5 font-mono text-[11px] text-[var(--color-text-muted)] hover:border-amber-500/40 hover:text-amber-300"
+                              title="Invalidar link direto atual e gerar outro"
+                            >
+                              Novo link
+                            </button>
+                          </div>
+                        </div>
                       )}
-                      <p className="font-mono text-[11px] text-[var(--color-text-muted)]">
-                        /albuns/{album.slug}
-                      </p>
                     </div>
-
-                    <div className="flex flex-wrap items-center gap-3">
-                      <button
-                        type="button"
-                        onClick={() => openAlbumPhotoPicker(album)}
-                        className="flex cursor-pointer items-center gap-1.5 rounded-lg bg-[var(--color-accent-primary)] px-3.5 py-2 text-xs font-semibold text-black transition hover:opacity-90"
-                      >
-                        <Images className="h-3.5 w-3.5" />
-                        <span>Selecionar Fotos ({album.photoCount})</span>
-                      </button>
-
-                      <select
-                        value={album.coverPhotoId ?? ""}
-                        onChange={(e) =>
-                          void handleAlbumCoverChange(album.id, e.target.value)
-                        }
-                        aria-label={`Capa do álbum ${album.title}`}
-                        className="rounded-lg border border-[var(--color-border-subtle)] bg-[var(--color-bg-elevated)] px-3 py-2 font-mono text-xs text-[var(--color-text-secondary)]"
-                      >
-                        <option value="">Capa automática (1ª foto)</option>
-                        {readyPhotos.map((p) => (
-                          <option key={p.id} value={p.id}>
-                            Capa: {p.title}
-                          </option>
-                        ))}
-                      </select>
-
-                      <select
-                        value={album.slideshowIntervalSec ?? 5}
-                        onChange={(e) =>
-                          void handleAlbumSlideshowInterval(
-                            album.id,
-                            Number(e.target.value)
-                          )
-                        }
-                        aria-label={`Tempo do slideshow do álbum ${album.title}`}
-                        className="rounded-lg border border-[var(--color-border-subtle)] bg-[var(--color-bg-elevated)] px-3 py-2 font-mono text-xs text-[var(--color-text-secondary)]"
-                      >
-                        {[3, 5, 8, 10, 15, 30].map((sec) => (
-                          <option key={sec} value={sec}>
-                            Slideshow: {sec}s
-                          </option>
-                        ))}
-                      </select>
-
-                      <Link
-                        href={`/albuns/${album.slug}/tela-cheia`}
-                        className="rounded-lg border border-[var(--color-border-subtle)] px-3 py-2 text-xs text-[var(--color-accent-primary)] hover:border-[var(--color-accent-primary)]"
-                      >
-                        Tela cheia
-                      </Link>
-
-                      <Link
-                        href={`/albuns/${album.slug}`}
-                        className="rounded-lg border border-[var(--color-border-subtle)] px-3 py-2 text-xs text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)]"
-                      >
-                        Abrir
-                      </Link>
-
-                      <button
-                        type="button"
-                        onClick={() => void handleDeleteAlbum(album)}
-                        className="flex cursor-pointer items-center gap-1 rounded-lg border border-[var(--color-border-subtle)] px-3 py-2 text-xs text-[var(--color-text-muted)] hover:border-red-500/40 hover:text-red-400"
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                        <span>Remover</span>
-                      </button>
-                    </div>
-                  </div>
-                ))
+                  );
+                })
               )}
             </div>
           </section>

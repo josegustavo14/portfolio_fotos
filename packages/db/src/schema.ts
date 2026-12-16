@@ -2,6 +2,7 @@ import {
   pgTable,
   uuid,
   text,
+  boolean,
   integer,
   real,
   jsonb,
@@ -93,6 +94,9 @@ export const albums = pgTable("albums", {
   }),
   slideshowIntervalSec: integer("slideshow_interval_sec").notNull().default(5),
   sortOrder: integer("sort_order").notNull().default(0),
+  isPrivate: boolean("is_private").notNull().default(false),
+  accessPassword: text("access_password"),
+  shareToken: text("share_token").unique(),
   createdAt: timestamp("created_at", { withTimezone: true })
     .notNull()
     .defaultNow(),

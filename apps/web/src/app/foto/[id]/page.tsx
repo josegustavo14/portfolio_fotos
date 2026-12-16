@@ -5,6 +5,7 @@ import { Header } from "@/components/Header";
 import { PhotoDownloadButtons } from "@/components/PhotoDownloadButtons";
 import { PhotoStageClient } from "@/components/PhotoStageClient";
 import { RgbHistogram } from "@/components/RgbHistogram";
+import { getAlbumAccessContextFromServerCookies } from "@/lib/album-access";
 import {
   buildPhotoOgImage,
   formatBytes,
@@ -20,7 +21,8 @@ export async function generateMetadata({
   params: Promise<{ id: string }>;
 }): Promise<Metadata> {
   const { id } = await params;
-  const photo = await getPhotoBySlugOrId(id);
+  const ctx = await getAlbumAccessContextFromServerCookies();
+  const photo = await getPhotoBySlugOrId(id, ctx);
   if (!photo) return { title: "Fotografia — José Alencar" };
 
   const ogImage = buildPhotoOgImage(photo);
@@ -52,7 +54,8 @@ export default async function PhotoDetailPage({
   params: Promise<{ id: string }>;
 }) {
   const { id } = await params;
-  const photo = await getPhotoBySlugOrId(id);
+  const ctx = await getAlbumAccessContextFromServerCookies();
+  const photo = await getPhotoBySlugOrId(id, ctx);
 
   if (!photo) {
     notFound();
