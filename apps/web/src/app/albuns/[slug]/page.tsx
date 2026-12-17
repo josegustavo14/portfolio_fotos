@@ -199,7 +199,7 @@ export default async function AlbumDetailPage({
               return (
                 <PhotoFeedItem key={photo.id} className="break-inside-avoid">
                   <Link
-                    href={`/foto/${photo.slug}`}
+                    href={`/foto/${photo.slug}?album=${encodeURIComponent(album.slug)}`}
                     className="group block active:opacity-90"
                   >
                     <div

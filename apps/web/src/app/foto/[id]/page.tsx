@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Header } from "@/components/Header";
+import { PhotoBackLink } from "@/components/PhotoBackLink";
 import { PhotoDownloadButtons } from "@/components/PhotoDownloadButtons";
 import { PhotoStageClient } from "@/components/PhotoStageClient";
 import { RgbHistogram } from "@/components/RgbHistogram";
@@ -50,10 +51,12 @@ export async function generateMetadata({
 
 export default async function PhotoDetailPage({
   params,
+  searchParams,
 }: {
   params: Promise<{ id: string }>;
+  searchParams: Promise<{ album?: string; from?: string }>;
 }) {
-  const { id } = await params;
+  const [{ id }, query] = await Promise.all([params, searchParams]);
   const ctx = await getAlbumAccessContextFromServerCookies();
   const photo = await getPhotoBySlugOrId(id, ctx);
 
@@ -73,7 +76,28 @@ export default async function PhotoDetailPage({
     },
   ];
 
-  const primaryAlbum = photo.albums[0];
+  const matchedAlbum = query.album
+    ? photo.albums.find((a) => a.slug === query.album)
+    : undefined;
+  const primaryAlbum = matchedAlbum ?? photo.albums[0];
+
+  let backHref = "/galeria";
+  let backLabel = "← Voltar para Galeria";
+  let preferExplicitTarget = false;
+
+  if (matchedAlbum) {
+    backHref = `/albuns/${matchedAlbum.slug}`;
+    backLabel = `← Voltar para ${matchedAlbum.title}`;
+    preferExplicitTarget = true;
+  } else if (query.from === "inicio") {
+    backHref = "/";
+    backLabel = "← Voltar para Início";
+    preferExplicitTarget = true;
+  } else if (primaryAlbum) {
+    backHref = `/albuns/${primaryAlbum.slug}`;
+    backLabel = `← Voltar para ${primaryAlbum.title}`;
+  }
+
   const dateLabel = formatPtDate(photo.exif?.takenAt ?? photo.createdAt);
   const paletteHexes =
     photo.palette.length > 0
@@ -87,12 +111,11 @@ export default async function PhotoDetailPage({
       <main className="mx-auto max-w-[1440px] px-4 pt-6 pb-28 sm:px-6 md:px-16 md:py-10">
         <div className="animate-mobile-enter grid grid-cols-1 gap-6 lg:grid-cols-[1fr_432px] lg:gap-10">
           <div className="space-y-3 md:space-y-4">
-            <Link
-              href="/galeria"
-              className="inline-block text-sm text-[var(--color-text-secondary)] transition hover:text-[var(--color-text-primary)]"
-            >
-              ← Voltar para Galeria
-            </Link>
+            <PhotoBackLink
+              fallbackHref={backHref}
+              fallbackLabel={backLabel}
+              preferExplicitTarget={preferExplicitTarget}
+            />
 
             <PhotoStageClient photo={photo} />
           </div>
